@@ -15,44 +15,44 @@ Levantamento de 23/11/2026, sobre o ramo `producao`, e o que foi feito no ramo
 - [x] A pasta virou repositório git ligado a `github.com/JhorlenDev/novo-sgcas`, no ramo `melhorias/lista-de-melhorias`, criado a partir de `producao`. A pasta era exatamente o ramo `producao`.
 
 ### 2. Next.js com falhas de segurança conhecidas
-- [x] Next.js e `eslint-config-next` de 16.4.3 para 16.4.6, e `minimatch` atualizado: `npm audit` sem nenhuma vulnerabilidade (`29f7d3f`). O gerenciador de pacotes continua o npm: a falha era da versão do Next, não do npm, e trocar para pnpm mudaria o lockfile, a implantação e a documentação sem corrigir nada.
+- [x] Next.js e `eslint-config-next` de 16.4.3 para 16.4.6, e `minimatch` atualizado: `npm audit` sem nenhuma vulnerabilidade (`a55f17c`). O gerenciador de pacotes continua o npm: a falha era da versão do Next, não do npm, e trocar para pnpm mudaria o lockfile, a implantação e a documentação sem corrigir nada.
 
 ### 3. Defeitos nas telas
-- [x] O filtro "Ação itinerante" de Acompanhamentos chamava uma rota que não existe e ficava sempre vazio (`5ba9c1c`).
-- [x] O histórico da tela de Atendimento mostrava o título e a unidade grudados (`5ba9c1c`).
-- [x] Falhas de carga apareciam como lista vazia, igual a "não há nada": 24 pontos em 9 telas. Agora aparecem como aviso. O 403 continua silencioso, porque é o perfil que não vê aquele dado (`5ba9c1c`).
+- [x] O filtro "Ação itinerante" de Acompanhamentos chamava uma rota que não existe e ficava sempre vazio (`339324d`).
+- [x] O histórico da tela de Atendimento mostrava o título e a unidade grudados (`339324d`).
+- [x] Falhas de carga apareciam como lista vazia, igual a "não há nada": 24 pontos em 9 telas. Agora aparecem como aviso. O 403 continua silencioso, porque é o perfil que não vê aquele dado (`339324d`).
 
 Achados durante o trabalho, também corrigidos:
-- [x] Na tela de Atendimento, o erro de uma ação aparecia atrás da janela aberta, onde ninguém o via (`5900533`).
-- [x] A Recepção oferecia prioridade "Urgente", que a API transforma em Normal em silêncio: a pessoa ia para a fila comum com a recepcionista achando que era urgente (`e727583`).
-- [x] Na Institucional, a unidade era cadastrada, mas a tela dizia "Não foi possível cadastrar" e não atualizava a lista; e os erros de cadastro apareciam atrás da janela (`8537096`).
-- [x] Um teste de segurança da API só passava onde houvesse um `.env` com chaves, e falhava no CI (`b688f5e`).
-- [x] O `verificar_keycloak` dizia "Tudo certo" mesmo com **nenhum administrador**, o cenário em que o sistema já ficou trancado. Agora falha sem admin ativo, avisa com um só, desconta contas desativadas e conta quem tem ADMIN por grupo (`3b2b14d`).
+- [x] Na tela de Atendimento, o erro de uma ação aparecia atrás da janela aberta, onde ninguém o via (`cb2b429`).
+- [x] A Recepção oferecia prioridade "Urgente", que a API transforma em Normal em silêncio: a pessoa ia para a fila comum com a recepcionista achando que era urgente (`5cd63f2`).
+- [x] Na Institucional, a unidade era cadastrada, mas a tela dizia "Não foi possível cadastrar" e não atualizava a lista; e os erros de cadastro apareciam atrás da janela (`48c28ea`).
+- [x] Um teste de segurança da API só passava onde houvesse um `.env` com chaves, e falhava no CI (`39a181d`).
+- [x] O `verificar_keycloak` dizia "Tudo certo" mesmo com **nenhum administrador**, o cenário em que o sistema já ficou trancado. Agora falha sem admin ativo, avisa com um só, desconta contas desativadas e conta quem tem ADMIN por grupo (`763a1bd`).
 
 ### 4. Textos legais
-- [x] O termo exibido ao cidadão e os textos de `docs/` têm o CNPJ (04.426.383/0001-15, dígitos verificadores conferidos) e o endereço da Prefeitura, sem nenhum campo entre colchetes (`6cd913b`). Falta só o encarregado, acima.
+- [x] O termo exibido ao cidadão e os textos de `docs/` têm o CNPJ (04.426.383/0001-15, dígitos verificadores conferidos) e o endereço da Prefeitura, sem nenhum campo entre colchetes (`03a15d6`). Falta só o encarregado, acima.
 
 ### 5. Verificações obrigatórias
-- [x] CI no GitHub Actions para a API e o frontend, `ruff` no Python e `npm run typecheck` (`2e8577d`). A tarefa da API foi rodada num container Linux igual ao do CI: 696 testes, todos passando. O CONTRIBUTING explica, sem jargão, o que é o CI e o que fazer quando fica vermelho.
+- [x] CI no GitHub Actions para a API e o frontend, `ruff` no Python e `npm run typecheck` (`31a4c35`). A tarefa da API foi rodada num container Linux igual ao do CI: 696 testes, todos passando. O CONTRIBUTING explica, sem jargão, o que é o CI e o que fazer quando fica vermelho.
 
 ### 6. Testes do frontend
-- [x] Playwright com runner, API simulada e 59 testes de navegador cobrindo as telas e os fluxos principais (`fdc9bc9`, `5900533`, `b3b6a80`, `8537096`). Com o código de antes das correções, os testes dos defeitos falham, um por defeito. O teste de login real fica pulado sem credenciais.
+- [x] Playwright com runner, API simulada e 59 testes de navegador cobrindo as telas e os fluxos principais (`32e3f91`, `cb2b429`, `7b6a19f`, `48c28ea`). Com o código de antes das correções, os testes dos defeitos falham, um por defeito. O teste de login real fica pulado sem credenciais.
 
 ### 7. Arquivos grandes
-- [x] Atendimento: de 932 para 417 linhas (`5c252ea`). Recepção: de 902 para 370 (`4737213`). Ações itinerantes: de 507 para 252 (`d1528e0`). Institucional: de 497 para 231 (`df08dad`).
-- [x] API: `atendimentos/api.py` (885 linhas) e `cidadaos/api.py` (877) divididos por assunto, com a árvore sintática de cada função idêntica à original (`e00b1c4`).
+- [x] Atendimento: de 932 para 417 linhas (`35067a7`). Recepção: de 902 para 370 (`77c22d8`). Ações itinerantes: de 507 para 252 (`b33f4fe`). Institucional: de 497 para 231 (`4d917a6`).
+- [x] API: `atendimentos/api.py` (885 linhas) e `cidadaos/api.py` (877) divididos por assunto, com a árvore sintática de cada função idêntica à original (`a5b3c32`).
 - [x] O prontuário (500 linhas) ficou como está: já são 17 componentes pequenos, e o principal tem cerca de 100 linhas.
 - Peso do site: 1016,4 KB de JavaScript antes e 1025,0 KB depois (327 KB comprimidos, que é o que o navegador baixa). Dividir arquivos organiza o código, mas não muda o peso.
 
 ### 8. Limpezas
-- [x] Comentário desatualizado do `settings.py`, IP fixo de uma máquina no `next.config.ts` (agora `SGCAS_DEV_ORIGINS`), linha comentada e cinco SVGs sem uso (`f6c02ff`). `docs/api.md` descrevia errado a prioridade da recepção (`e727583`).
+- [x] Comentário desatualizado do `settings.py`, IP fixo de uma máquina no `next.config.ts` (agora `SGCAS_DEV_ORIGINS`), linha comentada e cinco SVGs sem uso (`a694657`). `docs/api.md` descrevia errado a prioridade da recepção (`5cd63f2`).
 
 ### 9. Ambiente local
-- [x] `127.0.0.1` em vez de `localhost` no banco e no destino da API: no Windows, `localhost` deixava cada conexão 20 segundos mais lenta (`f6c02ff`).
-- [x] `python manage.py dados_de_demonstracao` cria dados fictícios e uma sessão de administrador para ver as telas sem o Tefé Cidadão. Só roda com `DEBUG=True` (`d82734f`).
+- [x] `127.0.0.1` em vez de `localhost` no banco e no destino da API: no Windows, `localhost` deixava cada conexão 20 segundos mais lenta (`a694657`).
+- [x] `python manage.py dados_de_demonstracao` cria dados fictícios e uma sessão de administrador para ver as telas sem o Tefé Cidadão. Só roda com `DEBUG=True` (`588f3e8`).
 
 ### Extra
-- [x] CRAS II Abial no catálogo de unidades (`15da3f3`).
+- [x] CRAS II Abial no catálogo de unidades (`5149736`).
 
 ## Ao implantar esta versão
 
