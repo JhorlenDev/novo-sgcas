@@ -30,7 +30,7 @@ class NormalizacaoDoTermo(SimpleTestCase):
     def test_cada_letra_acentuada_vira_a_mesma_letra_que_em_python(self):
         # O banco tira o acento com a tabela; o termo, com `normalizar`. Se os dois
         # discordarem numa letra, quem tem essa letra no nome nunca é achado.
-        for com, sem in zip(busca.COM_ACENTO, busca.SEM_ACENTO):
+        for com, sem in zip(busca.COM_ACENTO, busca.SEM_ACENTO, strict=True):
             self.assertEqual(busca.normalizar(com), sem.lower(), com)
 
     def test_palavras_sem_acento_espaco_nem_maiuscula(self):
