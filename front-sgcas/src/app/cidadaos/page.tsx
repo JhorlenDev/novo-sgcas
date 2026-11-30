@@ -15,8 +15,12 @@ import {
 import { Button, Card, EmptyState, Input, PageHeader, SectionHeading } from "@/components/ui";
 import { FormularioDeCadastro } from "@/components/cidadaos/formulario-de-cadastro";
 import { avisoDeCarga, lerOuPadrao } from "@/lib/api";
-import { formatCPF } from "@/lib/utils";
+import { useUltimoPedido } from "@/lib/pedidos";
+import { formatCPF, pareceDocumentoIncompleto } from "@/lib/utils";
 import type { CidadaoLista } from "@/types/sgcas";
+
+/** Quantos a busca devolve no máximo (`LIMITE_DA_BUSCA` na API). */
+const LIMITE_DA_BUSCA = 50;
 
 export default function CidadaosPage() {
   const router = useRouter();
@@ -26,16 +30,23 @@ export default function CidadaosPage() {
   const [carregando, setCarregando] = useState(true);
   const [erroCarga, setErroCarga] = useState("");
   const [modalAberto, setModalAberto] = useState(false);
+  const novoPedido = useUltimoPedido();
   const carregarCidadaos = useCallback(async (termo = "") => {
+    const aindaVale = novoPedido();
     setCarregando(true);
     const query = termo.trim() ? `?busca=${encodeURIComponent(termo.trim())}` : "";
     const falhas: string[] = [];
     const data = await lerOuPadrao<CidadaoLista[]>(`/citizens/${query}`, [], () => falhas.push("os cidadãos"));
+    // A resposta de uma busca anterior que chegou por último não substitui a atual.
+    if (!aindaVale()) return;
     setResultados(data);
     setErroCarga(avisoDeCarga(falhas));
     setBuscou(true);
     setCarregando(false);
-  }, []);
+  }, [novoPedido]);
+
+  const termoAtual = busca.trim();
+  const documentoPelaMetade = pareceDocumentoIncompleto(termoAtual);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -117,14 +128,27 @@ export default function CidadaosPage() {
           </div>
         )}
 
+        {termoAtual && resultados.length >= LIMITE_DA_BUSCA && (
+          <p className="mt-3 text-sm text-meta-slate" role="status">
+            Mostrando os {LIMITE_DA_BUSCA} primeiros. Pode haver mais: digite mais do nome, ou o CPF ou NIS completo.
+          </p>
+        )}
+
         {erroCarga && <div className="notice" role="alert">{erroCarga}</div>}
 
         {/* Com a busca falhando, "Nada encontrado" levaria a cadastrar a pessoa de novo. */}
         {!carregando && buscou && resultados.length === 0 && !erroCarga && (
-          <EmptyState
-            title={busca.trim() ? "Nada encontrado" : "Nenhum cidadão cadastrado"}
-            text={busca.trim() ? "Confira o dado informado ou crie um novo cadastro." : "Quando houver cadastros, eles aparecem aqui automaticamente."}
-          />
+          documentoPelaMetade ? (
+            <EmptyState
+              title="Continue digitando o documento"
+              text="A busca por CPF ou NIS encontra o número completo, com 11 dígitos."
+            />
+          ) : (
+            <EmptyState
+              title={termoAtual ? "Nada encontrado" : "Nenhum cidadão cadastrado"}
+              text={termoAtual ? "Confira o dado informado ou crie um novo cadastro." : "Quando houver cadastros, eles aparecem aqui automaticamente."}
+            />
+          )
         )}
       </Card>
 

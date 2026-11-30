@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import {
-  avisos, caso, cidadao, entrada, expect, operador, OUTRA_UNIDADE, painelDaRecepcao, QUANDO, servico, test, type SimuladorDeApi,
+  avisos, caso, cidadao, entrada, expect, operador, OUTRA_UNIDADE, painelDaRecepcao, QUANDO, servico, test, UNIDADE, type SimuladorDeApi,
 } from "./apoio";
 
 const MARIA = cidadao({ id: "c1", nome: "Maria de Teste" });
@@ -133,4 +133,37 @@ test("falha na busca de cidadãos avisa, em vez de parecer que ninguém foi enco
   await page.goto("/recepcao/");
   await page.getByLabel("Buscar por nome, CPF, NIS ou e-mail").fill("Maria");
   await expect(avisos(page)).toContainText("Não foi possível carregar a busca de cidadãos");
+  await expect(page.getByText("Nenhum cidadão encontrado", { exact: false })).toHaveCount(0);
+});
+
+test("busca sem resultado diz que ninguém foi encontrado; documento pela metade, que falta digitar", async ({ page, api }) => {
+  simularRecepcao(api);
+  api.em("GET /api/citizens/", { json: [] });
+
+  await page.goto("/recepcao/");
+  const campo = page.getByLabel("Buscar por nome, CPF, NIS ou e-mail");
+  await campo.fill("Fulano");
+  await expect(page.getByText("Nenhum cidadão encontrado", { exact: false })).toBeVisible();
+  await campo.fill("123.456");
+  await expect(page.getByText("Continue digitando", { exact: false })).toBeVisible();
+  await expect(page.getByText("Nenhum cidadão encontrado", { exact: false })).toHaveCount(0);
+});
+
+test("o serviço se procura pelo nome e vem agrupado por unidade, a do atendente primeiro", async ({ page, api }) => {
+  simularRecepcao(api);
+
+  await selecionarMaria(page);
+  await page.getByRole("button", { name: /^Iniciar atendimento/ }).click();
+  const servicoSolicitado = page.getByLabel("Serviço solicitado");
+  const grupos = servicoSolicitado.locator("optgroup");
+  await expect(grupos).toHaveCount(2);
+  await expect(grupos.first()).toHaveAttribute("label", `${UNIDADE.nome} (sua unidade)`);
+
+  await page.getByLabel("Procurar serviço").fill("paefi");
+  await expect(servicoSolicitado.locator("option:not([value=''])")).toHaveText([`PAEFI — ${OUTRA_UNIDADE.nome}`]);
+  await servicoSolicitado.selectOption(PAEFI.id);
+
+  // O escolhido continua no campo mesmo quando o filtro já não o inclui.
+  await page.getByLabel("Procurar serviço").fill("cesta");
+  await expect(servicoSolicitado).toHaveValue(PAEFI.id);
 });

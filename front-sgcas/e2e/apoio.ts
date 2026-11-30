@@ -1,6 +1,6 @@
 import { test as base, expect, type Page, type Route } from "@playwright/test";
 import type {
-  Caso, CidadaoLista, EntradaHistorico, Operador, PainelAtendente, PainelRecepcao, Papel, Senha, Servico, Unidade,
+  Caso, CidadaoLista, EntradaHistorico, Operador, PainelAtendente, PainelRecepcao, Papel, ResumoDosCasos, Senha, Servico, Unidade,
 } from "../src/types/sgcas";
 
 /**
@@ -126,6 +126,16 @@ export function caso(extra: Partial<Caso> = {}): Caso {
   return {
     id: "caso-1", protocolo: "CASO-001", situacao: "EM_TRIAGEM", prioridade: "NORMAL", descricao: "Relato de teste",
     cidadao: "c1", cidadao_nome: "Pessoa de teste", unidade_nome: UNIDADE.nome, aberto_em: QUANDO, ...extra,
+  };
+}
+
+/** Os totais de `/api/cases/resumo`: um caso em triagem, por padrão. */
+export function resumoDosCasos(extra: Partial<ResumoDosCasos> = {}): ResumoDosCasos {
+  return {
+    total: 1,
+    por_situacao: { EM_TRIAGEM: 1, EM_ATENDIMENTO: 0, CONCLUIDO: 0, ENCAMINHADO: 0, CANCELADO: 0 },
+    em_acompanhamento: 1,
+    ...extra,
   };
 }
 

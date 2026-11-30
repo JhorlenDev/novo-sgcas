@@ -57,8 +57,11 @@ def historico_de_pedidos(request):
     Recusar tira da fila, mas não apaga: pedir acesso a um sistema com dados de
     pessoas em situação de vulnerabilidade é evento que merece rastro, e quem
     foi recusado uma vez pode voltar a pedir.
+
+    Os 200 mais recentes. Sem ordem explícita valia a do modelo (do mais antigo
+    para o mais novo), e passados 200 pedidos os novos nunca apareceriam.
     """
-    pedidos = PedidoDeAcesso.objects.select_related('decidido_por')[:200]
+    pedidos = PedidoDeAcesso.objects.select_related('decidido_por').order_by('-pedido_em')[:200]
     return Response(PedidoDeAcessoSerializer(pedidos, many=True).data)
 
 

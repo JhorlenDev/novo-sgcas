@@ -360,6 +360,7 @@ POST /api/queues/chamar-proximo
 POST /api/queues/:senha_id/nao-compareceu
 
 GET  /api/cases/
+GET  /api/cases/resumo
 POST /api/cases/:id/observacao
 POST /api/cases/:id/encaminhar
 POST /api/cases/:id/concluir

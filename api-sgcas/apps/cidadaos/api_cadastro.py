@@ -33,6 +33,7 @@ from django.utils import timezone
 
 from apps.cidadaos import anexos as arquivos
 from apps.cidadaos import pre_cadastro
+from apps.comum import busca
 from apps.contas.permissoes import (
     ComunicacaoEntreUnidades, EquipeDeAtendimento, PodeConsultar, Recepcao,
 )
@@ -53,7 +54,8 @@ def buscar(request):
     operacional — fila e casos em andamento —, não para o cadastro.
 
     Por documento, a busca usa o índice cego: compara HMAC com HMAC, sem
-    decifrar nada. Por nome, é comparação direta na coluna em texto.
+    decifrar nada. Por nome, ignora acento, maiúscula e a ordem das palavras
+    (ver `apps.comum.busca`), em ordem alfabética.
     """
     termo = (request.query_params.get('busca') or '').strip()
     if not termo:
@@ -64,7 +66,7 @@ def buscar(request):
     if por_documento.exists():
         encontrados = por_documento[:LIMITE_DA_BUSCA]
     else:
-        encontrados = Cidadao.vigentes.filter(nome__icontains=termo)[:LIMITE_DA_BUSCA]
+        encontrados = busca.filtrar_por_nome(Cidadao.vigentes.all(), 'nome', termo)[:LIMITE_DA_BUSCA]
 
     return Response(CidadaoNaListaSerializer(encontrados, many=True).data)
 
@@ -111,7 +113,7 @@ def prontuario(request, cidadao_id: str):
 
     casos = (
         Caso.vigentes.filter(cidadao=cidadao)
-        .select_related('cidadao', 'unidade', 'tecnico', 'servico')
+        .select_related('cidadao', 'unidade', 'tecnico', 'servico', 'acao_itinerante')
         .order_by('-aberto_em')[:50]
     )
     atendimentos = (

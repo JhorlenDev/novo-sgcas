@@ -7,18 +7,22 @@ import { AppShell } from "@/components/app-shell";
 import { Badge, Card, EmptyState, PageHeader, SectionHeading, Stat } from "@/components/ui";
 import { avisoDeCarga, lerOuPadrao } from "@/lib/api";
 import { rotuloSituacao, tomDoCaso } from "@/lib/casos";
-import type { Caso, Senha } from "@/types/sgcas";
+import type { Caso, ResumoDosCasos, Senha } from "@/types/sgcas";
 
 export default function DashboardPage() {
   const [fila, setFila] = useState<Senha[]>([]);
   const [casos, setCasos] = useState<Caso[]>([]);
+  const [resumo, setResumo] = useState<ResumoDosCasos | null>(null);
   const [erroCarga, setErroCarga] = useState("");
 
   useEffect(() => {
     const falhas: string[] = [];
     void Promise.all([
       lerOuPadrao<Senha[]>("/queues/", [], () => falhas.push("a fila")).then(setFila),
-      lerOuPadrao<Caso[]>("/cases/", [], () => falhas.push("os casos")).then(setCasos),
+      // A lista só mostra os 6 mais recentes; o número do cartão vem do resumo, contado
+      // no banco (antes era o tamanho da lista, que parava em 100 e incluía os concluídos).
+      lerOuPadrao<Caso[]>("/cases/?limite=6", [], () => falhas.push("os casos")).then(setCasos),
+      lerOuPadrao<ResumoDosCasos | null>("/cases/resumo", null, () => falhas.push("o total de casos")).then(setResumo),
     ]).then(() => setErroCarga(avisoDeCarga(falhas)));
   }, []);
 
@@ -47,8 +51,8 @@ export default function DashboardPage() {
         />
         <Stat
           label="Casos em acompanhamento"
-          value={casos.length.toLocaleString("pt-BR")}
-          hint="Casos visíveis para a sua unidade."
+          value={resumo ? resumo.em_acompanhamento.toLocaleString("pt-BR") : "—"}
+          hint="Casos da sua unidade ainda não concluídos nem cancelados."
           icon={FolderOpen}
         />
       </div>
@@ -87,7 +91,7 @@ export default function DashboardPage() {
             <EmptyState title="Sem casos" text="Os atendimentos encaminhados aparecem nesta lista." />
           ) : (
             <ul>
-              {casos.slice(0, 6).map((caso) => (
+              {casos.map((caso) => (
                 <li className="line-row flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5" key={caso.id}>
                   <span className="min-w-0 text-sm font-medium">{caso.cidadao_nome}</span>
                   <Badge tone={tomDoCaso(caso.situacao)}>{rotuloSituacao(caso.situacao)}</Badge>

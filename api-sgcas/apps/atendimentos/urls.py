@@ -27,6 +27,7 @@ fila_urlpatterns = [
 
 casos_urlpatterns = [
     path('', api_casos.casos, name='casos'),
+    path('resumo', api_casos.resumo_dos_casos, name='casos-resumo'),
     path('<str:caso_id>/observacao', api_casos.anotar_caso, name='caso-observacao'),
     path('<str:caso_id>/encaminhar', api_casos.encaminhar, name='caso-encaminhar'),
     path('<str:caso_id>/concluir', api_casos.concluir, name='caso-concluir'),

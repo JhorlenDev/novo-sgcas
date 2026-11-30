@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import {
-  avisos, caso, entrada, expect, operador, OUTRA_UNIDADE, painelDoAtendente, senha, test, UNIDADE, type SimuladorDeApi,
+  avisos, caso, entrada, expect, operador, OUTRA_UNIDADE, painelDoAtendente, resumoDosCasos, senha, test, UNIDADE, type SimuladorDeApi,
 } from "./apoio";
 
 /** Os cenários da tela de Atendimento (antes em `scripts/test-fila.mjs`). */
@@ -28,6 +28,8 @@ test.describe("chamar o próximo", () => {
       return { json: atual, atraso: 150 };
     });
     api.em("GET /api/cases/", { json: [] });
+    // O teste passa pelo Painel ("sair e voltar"), que lê os totais dos casos.
+    api.em("GET /api/cases/resumo", { json: resumoDosCasos({ total: 0, em_acompanhamento: 0 }) });
     api.em("GET /api/queues/em-atendimento", {
       json: [
         { ...A001, id: "antiga", senha: "A002", operador_nome: "Operador de Teste", pode_retomar: true },

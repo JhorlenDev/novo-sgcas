@@ -269,6 +269,14 @@ export type Caso = {
   fechado_em?: string | null;
 };
 
+/** Os totais de `/cases/resumo`: os mesmos filtros da lista, menos o de situação. */
+export type ResumoDosCasos = {
+  total: number;
+  por_situacao: Record<string, number>;
+  /** Os que não terminaram (nem concluídos nem cancelados). */
+  em_acompanhamento: number;
+};
+
 export type PainelAtendente = {
   atendidos_hoje: number;
   aguardando_na_fila: number;

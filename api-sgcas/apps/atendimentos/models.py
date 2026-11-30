@@ -6,6 +6,7 @@ não: a pessoa circula entre os CRAS, e quem a recebe precisa saber o que já fo
 concedido em outro lugar. Ver `apps.atendimentos.historico`.
 """
 from django.db import models
+from django.utils import timezone
 
 
 class RegistroVigenteManager(models.Manager):
@@ -144,6 +145,20 @@ class SenhaDaFila(models.Model):
 
     def __str__(self) -> str:
         return f'{self.senha} — {self.situacao}'
+
+    @classmethod
+    def aguardando_do_dia(cls):
+        """
+        As senhas que esperam chamada hoje: a fila de verdade.
+
+        A senha vale para o dia, como a numeração, que recomeça toda manhã (ver
+        `api_recepcao._proxima_senha`). A de ontem que ninguém chamou não está
+        mais na fila: a pessoa já foi embora e, se voltar, recebe senha nova.
+        Contá-la punha duas "NR001" na fila e chamava quem não está lá antes de
+        quem chegou hoje. Fila, chamada e contadores usam todos esta consulta.
+        """
+        inicio_do_dia = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
+        return cls.objects.filter(situacao=cls.Situacao.AGUARDANDO, criado_em__gte=inicio_do_dia)
 
 
 class BeneficioEventual(models.Model):

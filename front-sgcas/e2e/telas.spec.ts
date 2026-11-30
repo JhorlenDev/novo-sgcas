@@ -1,5 +1,5 @@
 import {
-  avisos, caso, cidadao, entrada, expect, operador, OUTRA_UNIDADE, painelDaRecepcao, senha, servico, test, UNIDADE,
+  avisos, caso, cidadao, entrada, expect, operador, OUTRA_UNIDADE, painelDaRecepcao, resumoDosCasos, senha, servico, test, UNIDADE,
   type SimuladorDeApi,
 } from "./apoio";
 
@@ -27,6 +27,7 @@ const TELAS: Array<{ caminho: string; titulo: string; simular: (api: SimuladorDe
     simular: (api) => {
       api.em("GET /api/queues/", { json: [senha()] });
       api.em("GET /api/cases/", { json: [caso()] });
+      api.em("GET /api/cases/resumo", { json: resumoDosCasos() });
     },
   },
   {
@@ -54,6 +55,7 @@ const TELAS: Array<{ caminho: string; titulo: string; simular: (api: SimuladorDe
     caminho: "/casos/", titulo: "Acompanhamentos",
     simular: (api) => {
       api.em("GET /api/cases/", { json: [caso()] });
+      api.em("GET /api/cases/resumo", { json: resumoDosCasos() });
       api.em("GET /api/itinerant-actions/", { json: [ACAO] });
     },
   },
@@ -111,6 +113,7 @@ test.describe("sessão", () => {
     // Sem sessão a API responde 401 a tudo; o Painel ainda pede a fila e os casos antes de sair.
     api.em("GET /api/queues/", { status: 401, json: { detail: "Não autenticado." } });
     api.em("GET /api/cases/", { status: 401, json: { detail: "Não autenticado." } });
+    api.em("GET /api/cases/resumo", { status: 401, json: { detail: "Não autenticado." } });
     await page.goto("/dashboard/");
     await expect(page).toHaveURL(/\/login\/?$/);
     await expect(page.getByRole("button", { name: /Entrar com Tefé Cidadão/ })).toBeVisible();
@@ -156,6 +159,7 @@ test.describe("termo de consentimento (LGPD)", () => {
 test.describe("falha de carga aparece como aviso, e 403 não", () => {
   test("Acompanhamentos: o filtro de ações usa a rota da API e lista as ações", async ({ page, api }) => {
     api.em("GET /api/cases/", { json: [caso({ acao_itinerante: ACAO.id, acao_itinerante_titulo: ACAO.titulo })] });
+    api.em("GET /api/cases/resumo", { json: resumoDosCasos() });
     api.em("GET /api/itinerant-actions/", { json: [{ id: ACAO.id, titulo: ACAO.titulo, local: ACAO.local, data: ACAO.data }] });
     await page.goto("/casos/");
     await page.getByLabel("Origem").selectOption("itinerante");
@@ -167,6 +171,7 @@ test.describe("falha de carga aparece como aviso, e 403 não", () => {
   test("Acompanhamentos: a recepção não vê as ações (403) e não recebe aviso", async ({ page, api }) => {
     api.usuario(operador("RECEPCIONISTA"));
     api.em("GET /api/cases/", { json: [] });
+    api.em("GET /api/cases/resumo", { json: resumoDosCasos({ total: 0, em_acompanhamento: 0 }) });
     api.em("GET /api/itinerant-actions/", { status: 403, json: { detail: "Sem permissão." } });
     await page.goto("/casos/");
     await expect(page.getByRole("heading", { level: 1, name: "Acompanhamentos" })).toBeVisible();
@@ -176,6 +181,7 @@ test.describe("falha de carga aparece como aviso, e 403 não", () => {
 
   test("Acompanhamentos: erro do servidor avisa", async ({ page, api }) => {
     api.em("GET /api/cases/", { status: 500, json: { detail: "erro" } });
+    api.em("GET /api/cases/resumo", { json: resumoDosCasos() });
     api.em("GET /api/itinerant-actions/", { json: [] });
     await page.goto("/casos/");
     await expect(avisos(page)).toContainText("Não foi possível carregar os acompanhamentos");
@@ -203,6 +209,7 @@ test.describe("falha de carga aparece como aviso, e 403 não", () => {
   test("Painel: sem rede, avisa o que não carregou", async ({ page, api }) => {
     api.em("GET /api/queues/", { status: 503, json: { detail: "indisponível" } });
     api.em("GET /api/cases/", { json: [] });
+    api.em("GET /api/cases/resumo", { json: resumoDosCasos() });
     await page.goto("/dashboard/");
     await expect(avisos(page)).toContainText("Não foi possível carregar a fila");
   });
@@ -232,5 +239,87 @@ test.describe("falha de carga aparece como aviso, e 403 não", () => {
     api.em("GET /api/institutional/units", { status: 500, json: { detail: "erro" } });
     await page.goto("/cidadaos/c1/");
     await expect(avisos(page)).toContainText("Não foi possível carregar as unidades de destino do encaminhamento");
+  });
+});
+
+test.describe("listas, buscas e contagens", () => {
+  test("Painel: o cartão de casos vem do resumo, e a lista pede só os 6 recentes", async ({ page, api }) => {
+    api.em("GET /api/queues/", { json: [] });
+    api.em("GET /api/cases/", { json: [caso()] });
+    api.em("GET /api/cases/resumo", { json: resumoDosCasos({ total: 240, em_acompanhamento: 137 }) });
+    await page.goto("/dashboard/");
+    // Antes o cartão mostrava o tamanho da lista, que parava em 100 e incluía os concluídos.
+    await expect(page.getByText("137", { exact: true })).toBeVisible();
+    const [lista] = api.chamadasA("GET /api/cases/");
+    expect(lista.url.searchParams.get("limite")).toBe("6");
+  });
+
+  test("Acompanhamentos: números do resumo, carregar mais, situação e busca", async ({ page, api }) => {
+    const primeira = Array.from({ length: 50 }, (_, i) =>
+      caso({ id: `caso-${i}`, protocolo: `CASO-${String(i).padStart(3, "0")}`, cidadao_nome: `Pessoa ${i}` }));
+    api.em("GET /api/cases/", (pedido) => ({
+      json: pedido.url.searchParams.get("deslocamento") === "50"
+        ? [caso({ id: "caso-50", protocolo: "CASO-050", cidadao_nome: "Pessoa 50" })]
+        : primeira,
+    }));
+    api.em("GET /api/cases/resumo", {
+      json: resumoDosCasos({
+        total: 51,
+        por_situacao: { EM_TRIAGEM: 40, EM_ATENDIMENTO: 7, CONCLUIDO: 3, ENCAMINHADO: 1, CANCELADO: 0 },
+        em_acompanhamento: 48,
+      }),
+    });
+    api.em("GET /api/itinerant-actions/", { json: [] });
+    await page.goto("/casos/");
+
+    await expect(page.getByText("40", { exact: true })).toBeVisible();
+    await expect(page.getByText("Mostrando 50 de 51")).toBeVisible();
+    await page.getByRole("button", { name: "Carregar mais" }).click();
+    await expect(page.getByText("Mostrando 51 de 51")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Carregar mais" })).toHaveCount(0);
+    expect(api.chamadasA("GET /api/cases/").at(-1)?.url.searchParams.get("deslocamento")).toBe("50");
+
+    // A situação filtra a lista; os cartões continuam mostrando a divisão inteira.
+    // (O nome do campo inclui a opção escolhida, por isso sem `exact`.)
+    await page.getByLabel("Situação").selectOption("CONCLUIDO");
+    await expect.poll(() => api.chamadasA("GET /api/cases/").at(-1)?.url.searchParams.get("situacao")).toBe("CONCLUIDO");
+    expect(api.chamadasA("GET /api/cases/resumo").at(-1)?.url.searchParams.get("situacao")).toBeNull();
+
+    await page.getByLabel("Buscar").fill("joao");
+    await expect.poll(() => api.chamadasA("GET /api/cases/resumo").at(-1)?.url.searchParams.get("busca")).toBe("joao");
+    expect(api.chamadasA("GET /api/cases/").at(-1)?.url.searchParams.get("busca")).toBe("joao");
+  });
+
+  test("Cidadãos: a resposta atrasada de uma busca anterior não substitui a atual", async ({ page, api }) => {
+    api.em("GET /api/citizens/", (pedido) => {
+      const termo = pedido.url.searchParams.get("busca");
+      if (termo === "ana") return { json: [cidadao({ id: "c-velha", nome: "Ana Antiga" })], atraso: 1500 };
+      if (termo === "ana paula") return { json: [cidadao({ id: "c-nova", nome: "Ana Paula" })] };
+      return { json: [] };
+    });
+    await page.goto("/cidadaos/");
+    const campo = page.getByLabel("Buscar cidadão por nome, CPF, NIS ou e-mail");
+    const respostaAntiga = page.waitForResponse((resposta) => new URL(resposta.url()).searchParams.get("busca") === "ana");
+    await campo.fill("ana");
+    await expect.poll(() => api.chamadasA("GET /api/citizens/").some((p) => p.url.searchParams.get("busca") === "ana")).toBe(true);
+    await campo.fill("ana paula");
+    await expect(page.getByText("Ana Paula")).toBeVisible();
+    await respostaAntiga;
+    // Dá tempo à tela de aplicar a resposta antiga, se fosse aplicá-la.
+    await page.waitForTimeout(400);
+    await expect(page.getByText("Ana Paula")).toBeVisible();
+    await expect(page.getByText("Ana Antiga")).toHaveCount(0);
+  });
+
+  test("Cidadãos: avisa quando pode haver mais e orienta o documento pela metade", async ({ page, api }) => {
+    const muitas = Array.from({ length: 50 }, (_, i) => cidadao({ id: `c${i}`, nome: `Maria ${i}` }));
+    api.em("GET /api/citizens/", (pedido) => ({ json: pedido.url.searchParams.get("busca") === "maria" ? muitas : [] }));
+    await page.goto("/cidadaos/");
+    const campo = page.getByLabel("Buscar cidadão por nome, CPF, NIS ou e-mail");
+    await campo.fill("maria");
+    await expect(page.getByText("Mostrando os 50 primeiros", { exact: false })).toBeVisible();
+    await campo.fill("123.456");
+    await expect(page.getByText("Continue digitando o documento")).toBeVisible();
+    await expect(page.getByText("Nada encontrado")).toHaveCount(0);
   });
 });

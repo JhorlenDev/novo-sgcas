@@ -29,17 +29,30 @@ class CasoSerializer(serializers.ModelSerializer):
             'aberto_em', 'fechado_em',
         ]
 
-    def get_acao_itinerante_titulo(self, obj):
+    @staticmethod
+    def _acao_vigente(obj):
+        """
+        A ação do caso, se não foi excluída.
+
+        Lê a ação pela chave do próprio caso: com `select_related('acao_itinerante')`
+        na consulta da lista não custa consulta nenhuma, e sem ele custa uma por caso
+        (antes eram duas, uma para o título e outra para o local).
+        """
         if not obj.acao_itinerante_id:
             return None
-        acao = AcaoItinerante.vigentes.filter(id=obj.acao_itinerante_id).values('titulo').first()
-        return acao['titulo'] if acao else None
+        try:
+            acao = obj.acao_itinerante
+        except AcaoItinerante.DoesNotExist:
+            return None
+        return acao if acao.excluida_em is None else None
+
+    def get_acao_itinerante_titulo(self, obj):
+        acao = self._acao_vigente(obj)
+        return acao.titulo if acao else None
 
     def get_acao_itinerante_local(self, obj):
-        if not obj.acao_itinerante_id:
-            return None
-        acao = AcaoItinerante.vigentes.filter(id=obj.acao_itinerante_id).values('local').first()
-        return acao['local'] if acao else None
+        acao = self._acao_vigente(obj)
+        return acao.local if acao else None
 
 
 class SenhaSerializer(serializers.ModelSerializer):

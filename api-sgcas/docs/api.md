@@ -66,7 +66,7 @@ Todas sob `/api`. Sem sessão, tudo responde `403`.
 |---|---|---|
 | `GET /auth/me` | autenticado | Operador da sessão |
 | `POST /auth/logout` | público | Encerra sessão, devolve `urlDeLogout` |
-| `GET /citizens/?busca=` | consulta | Busca por CPF, NIS, e-mail ou nome |
+| `GET /citizens/?busca=` | consulta | Busca por CPF, NIS, e-mail ou nome (até 50; o nome ignora acento e a ordem das palavras) |
 | `POST /citizens/novo` | recepção | Cadastro completo |
 | `GET /citizens/{id}` | atendimento | Prontuário completo |
 | `GET /citizens/{id}/historico` | consulta | Linha do tempo municipal |
@@ -74,9 +74,10 @@ Todas sob `/api`. Sem sessão, tudo responde `403`.
 | `GET /citizens/{id}/anexos/{anexo}` | atendimento | Baixa o arquivo · `?miniatura=true` |
 | `DELETE /citizens/{id}/anexos/{anexo}/remover` | supervisão | Remove do prontuário |
 | `POST /reception/atendimento` | recepção | Finaliza no balcão ou encaminha |
-| `GET /queues/` | atendimento | Fila da unidade |
+| `GET /queues/` | atendimento | Fila da unidade, só com as senhas de hoje |
 | `POST /queues/chamar-proximo` | atendimento | Chama e monta o atendimento |
-| `GET /cases/` | consulta | Casos da unidade |
+| `GET /cases/` | consulta | Casos da unidade, do mais recente · `busca` (nome ou protocolo), `situacao`, `origem`, `acao_itinerante`, `limite` (padrão 100, máx. 200), `deslocamento` |
+| `GET /cases/resumo` | consulta | Totais por situação, com os mesmos filtros (menos `situacao`) |
 | `POST /cases/{id}/encaminhar` | atendimento | Encaminha a outra unidade ou serviço |
 | `POST /cases/{id}/concluir` | atendimento | Encerra e libera a senha |
 | `GET /institutional/units` | consulta | Unidades da rede |
@@ -181,6 +182,10 @@ chamar. Antes, a fila só mudava o estado da senha e o atendente procurava a
 pessoa de novo em outra tela — isso se repetia a cada atendimento.
 
 Fila vazia responde `404`, não lista vazia.
+
+A fila é a do dia, como a numeração das senhas, que recomeça toda manhã. Uma senha
+de ontem que ninguém chamou não aparece na fila, não é chamada e não entra nos
+contadores: a pessoa já foi embora e, se voltar, recebe senha nova.
 
 ---
 

@@ -12,6 +12,7 @@ import { DesfechosDoBalcao, EncaminhamentosAguardando, PainelDoCidadao } from "@
 import { FilaSomenteLeitura, PainelResumoRecepcao, UltimosAtendimentos } from "@/components/recepcao/resumo";
 import type { AcaoAtendimento, HistoricoResponse, ResultadoAtendimento } from "@/components/recepcao/tipos";
 import { api, mensagemDaApi } from "@/lib/api";
+import { useUltimoPedido } from "@/lib/pedidos";
 import { useAvisoDeCarga } from "@/lib/use-aviso-de-carga";
 import type {
   AlertaDeDuplicidade, AtendimentoRecepcao, Caso, CidadaoLista, EncaminhamentoResumo, EntradaHistorico,
@@ -21,6 +22,7 @@ import type {
 // Nomes das leituras no aviso de falha; os dois da pessoa também trocam o texto do painel.
 const HISTORICO_DA_PESSOA = "o histórico da pessoa";
 const CASOS_DA_PESSOA = "os casos da pessoa";
+const BUSCA_DE_CIDADAOS = "a busca de cidadãos";
 type AbaRecepcao = "nova" | "recentes" | "fila";
 
 export default function RecepcaoPage() {
@@ -51,6 +53,10 @@ export default function RecepcaoPage() {
   const [encaminhamentoEscolhido, setEncaminhamentoEscolhido] = useState<string | null>(null);
   const [justificativa, setJustificativa] = useState("");
   const [alertasDoServidor, setAlertasDoServidor] = useState<AlertaDeDuplicidade[]>([]);
+  // O termo cujos resultados estão na tela, e se há uma busca a caminho.
+  const [termoBuscado, setTermoBuscado] = useState("");
+  const [buscandoCidadao, setBuscandoCidadao] = useState(false);
+  const novaBusca = useUltimoPedido();
   const { aviso: avisoDaCarga, falhou: cargaFalhou, ler } = useAvisoDeCarga();
 
   const carregarUltimosAtendimentos = useCallback(async () => {
@@ -89,22 +95,42 @@ export default function RecepcaoPage() {
     }
 
     const timer = window.setTimeout(() => {
-      void ler<CidadaoLista[]>("a busca de cidadãos", `/citizens/?busca=${encodeURIComponent(termo)}`, [])
-        .then(setCidadaos);
+      const aindaVale = novaBusca();
+      void ler<CidadaoLista[]>(BUSCA_DE_CIDADAOS, `/citizens/?busca=${encodeURIComponent(termo)}`, [])
+        .then((lista) => {
+          // A resposta de um termo anterior que chegou por último não substitui a atual.
+          if (!aindaVale()) return;
+          setCidadaos(lista);
+          setTermoBuscado(termo);
+          setBuscandoCidadao(false);
+        });
     }, 300);
 
     return () => window.clearTimeout(timer);
-  }, [busca, ler]);
+  }, [busca, ler, novaBusca]);
 
   function mudarBusca(termo: string) {
     setBusca(termo);
     setCidadao(null);
     setCasos([]);
     setHistorico([]);
-    if (termo.trim().length < 2) {
+    const curto = termo.trim().length < 2;
+    setBuscandoCidadao(!curto);
+    if (curto) {
+      novaBusca(); // descarta a busca que ainda estava a caminho
       setCidadaos([]);
+      setTermoBuscado("");
     }
   }
+
+  // "Nenhum cidadão encontrado" só quando a busca deste termo terminou e deu certo: com ela
+  // falhando, a frase levaria o atendente a cadastrar de novo quem já tem cadastro.
+  const termoDaBusca = busca.trim();
+  const buscaSemResultado = !buscandoCidadao
+    && termoDaBusca.length >= 2
+    && termoBuscado === termoDaBusca
+    && cidadaos.length === 0
+    && !cargaFalhou(BUSCA_DE_CIDADAOS);
 
   async function selecionarCidadao(selecionado: CidadaoLista) {
     setCidadao(selecionado);
@@ -293,6 +319,8 @@ export default function RecepcaoPage() {
               busca={busca}
               onBusca={mudarBusca}
               resultados={cidadaos}
+              buscando={buscandoCidadao}
+              semResultado={buscaSemResultado}
               cidadao={cidadao}
               onSelecionar={(item) => void selecionarCidadao(item)}
               onTrocar={() => setCidadao(null)}

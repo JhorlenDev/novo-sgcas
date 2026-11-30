@@ -277,9 +277,9 @@ def painel_da_recepcao(request):
         'encaminhados_para_fila': atendimentos_hoje.filter(
             desfecho=AtendimentoDeRecepcao.Desfecho.ENCAMINHADO
         ).count(),
-        'aguardando_na_fila': fila_da_unidade.filter(
-            situacao=SenhaDaFila.Situacao.AGUARDANDO
-        ).count(),
+        'aguardando_na_fila': (
+            SenhaDaFila.aguardando_do_dia().filter(unidade_id=unidade_id).count() if unidade_id else 0
+        ),
         'em_atendimento': fila_da_unidade.filter(
             situacao=SenhaDaFila.Situacao.EM_ATENDIMENTO
         ).count(),

@@ -31,6 +31,23 @@ export function onlyDigits(value: string) {
   return value.replace(/\D/g, '');
 }
 
+/** O texto sem acento, em minúsculas e sem espaço nas pontas: do jeito que a busca compara. */
+export function normalizarBusca(value: string) {
+  return value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+}
+
+/**
+ * O termo parece um CPF ou NIS ainda pela metade: só números (com ou sem pontos e traço)
+ * e menos de 11 dígitos. A busca por documento só acha o número inteiro, porque compara o
+ * índice cifrado; até lá, "nada encontrado" faria o atendente cadastrar a pessoa de novo.
+ */
+export function pareceDocumentoIncompleto(termo: string) {
+  const texto = termo.trim();
+  if (!/^[\d.\-\s/]+$/.test(texto)) return false;
+  const digitos = onlyDigits(texto).length;
+  return digitos > 0 && digitos < 11;
+}
+
 export function formatCPFInput(value: string) {
   const digits = onlyDigits(value).slice(0, 11);
 

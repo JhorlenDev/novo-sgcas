@@ -3,6 +3,7 @@ from __future__ import annotations
 
 
 from django.db import transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -21,6 +22,7 @@ from apps.atendimentos.serializers import (
     NovoEncaminhamentoSerializer,
     ObservacaoDoCasoSerializer,
 )
+from apps.comum import busca
 from apps.institucional.models import Unidade
 from apps.contas.escopo import pode_acessar_unidade, resolver_filtro
 from apps.contas.permissoes import EquipeDeAtendimento, PodeConsultar
@@ -37,14 +39,31 @@ def _caso_encerrado(caso):
     )
 
 
-@api_view(['GET'])
-@permission_classes([PodeConsultar])
-def casos(request):
+LIMITE_PADRAO = 100
+LIMITE_MAXIMO = 200
+
+
+def _inteiro(texto: str | None, padrao: int, minimo: int, maximo: int | None = None) -> int:
+    try:
+        valor = int(texto) if texto not in (None, '') else padrao
+    except ValueError:
+        valor = padrao
+    valor = max(minimo, valor)
+    return min(valor, maximo) if maximo is not None else valor
+
+
+def _casos_filtrados(request, com_situacao: bool = True):
+    """
+    Os casos que o operador enxerga, com os filtros da tela.
+
+    `busca` acha pelo nome do cidadão (sem acento e em qualquer ordem, como a
+    busca de cidadão) ou por parte do protocolo.
+    """
     escopo = resolver_filtro(request.user, request.query_params.get('unidade'))
-    consulta = Caso.vigentes.filter(**escopo).select_related('cidadao', 'unidade', 'tecnico', 'servico')
+    consulta = Caso.vigentes.filter(**escopo)
 
     situacao = request.query_params.get('situacao')
-    if situacao:
+    if com_situacao and situacao:
         consulta = consulta.filter(situacao=situacao)
 
     origem = request.query_params.get('origem')
@@ -61,7 +80,62 @@ def casos(request):
     if cidadao:
         consulta = consulta.filter(cidadao_id=cidadao)
 
-    return Response(CasoSerializer(consulta[:100], many=True).data)
+    termo = (request.query_params.get('busca') or '').strip()
+    if termo:
+        consulta = busca.filtrar_por_nome(
+            consulta, 'cidadao__nome', termo, ou=Q(protocolo__icontains=termo),
+        )
+
+    return consulta
+
+
+@api_view(['GET'])
+@permission_classes([PodeConsultar])
+def casos(request):
+    """
+    Os casos, do mais recente para o mais antigo, uma página por vez.
+
+    `limite` (padrão 100, no máximo 200) e `deslocamento` percorrem a lista
+    inteira; antes ela parava nos 100 mais recentes, e um caso mais antigo não
+    tinha como ser achado. Os totais estão em `resumo`.
+    """
+    limite = _inteiro(request.query_params.get('limite'), LIMITE_PADRAO, 1, LIMITE_MAXIMO)
+    deslocamento = _inteiro(request.query_params.get('deslocamento'), 0, 0)
+    consulta = (
+        _casos_filtrados(request)
+        .select_related('cidadao', 'unidade', 'tecnico', 'servico', 'acao_itinerante')
+        # O `id` desempata casos abertos no mesmo instante: sem ele, a mesma linha
+        # podia aparecer em duas páginas e outra em nenhuma.
+        .order_by('-aberto_em', '-id')
+    )
+    return Response(CasoSerializer(consulta[deslocamento:deslocamento + limite], many=True).data)
+
+
+@api_view(['GET'])
+@permission_classes([PodeConsultar])
+def resumo_dos_casos(request):
+    """
+    Quantos casos há, por situação, com os mesmos filtros da lista.
+
+    Os números da tela eram contados no navegador sobre os 100 casos que a lista
+    trazia, e passavam a mentir assim que a unidade tinha mais que isso. O filtro
+    de situação não entra aqui, para os cartões mostrarem a divisão inteira; o
+    total de uma situação é o dela em `por_situacao`. `em_acompanhamento` são os
+    que não terminaram, como no painel do atendente.
+    """
+    por_situacao = dict(
+        _casos_filtrados(request, com_situacao=False)
+        .order_by()
+        .values_list('situacao')
+        .annotate(total=Count('id'))
+        .values_list('situacao', 'total')
+    )
+    total = sum(por_situacao.values())
+    return Response({
+        'total': total,
+        'por_situacao': {situacao: por_situacao.get(situacao, 0) for situacao in Caso.Situacao.values},
+        'em_acompanhamento': total - sum(por_situacao.get(s, 0) for s in Caso.ENCERRADAS),
+    })
 
 
 @api_view(['POST'])

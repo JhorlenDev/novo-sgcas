@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowLeftRight, ArrowRight, IdCard, MapPin, Search, UserPlus, UserRoundCheck } from "lucide-react";
 import { Card, Input, SecondaryButton } from "@/components/ui";
-import { formatCPF } from "@/lib/utils";
+import { formatCPF, pareceDocumentoIncompleto } from "@/lib/utils";
 import type { CidadaoLista } from "@/types/sgcas";
 
 /** "Quem você vai atender?": a busca, os resultados e o cidadão escolhido. */
@@ -11,6 +11,8 @@ export function BuscaDeCidadao({
   busca,
   onBusca,
   resultados,
+  buscando,
+  semResultado,
   cidadao,
   onSelecionar,
   onTrocar,
@@ -18,6 +20,10 @@ export function BuscaDeCidadao({
   busca: string;
   onBusca: (termo: string) => void;
   resultados: CidadaoLista[];
+  /** Há uma busca a caminho do termo digitado. */
+  buscando: boolean;
+  /** A busca do termo digitado terminou, deu certo e não achou ninguém. */
+  semResultado: boolean;
   cidadao: CidadaoLista | null;
   onSelecionar: (cidadao: CidadaoLista) => void;
   onTrocar: () => void;
@@ -41,6 +47,18 @@ export function BuscaDeCidadao({
 
       {!cidadao && busca.trim().length < 2 && (
         <p className="mb-4 text-sm text-meta-slate">Digite pelo menos 2 caracteres e selecione o cidadão nos resultados.</p>
+      )}
+
+      {!cidadao && buscando && (
+        <p className="mb-4 text-sm text-meta-slate" role="status">Buscando...</p>
+      )}
+
+      {!cidadao && !buscando && semResultado && (
+        <p className="mb-4 text-sm text-meta-slate" role="status">
+          {pareceDocumentoIncompleto(busca)
+            ? "Continue digitando: a busca por CPF ou NIS encontra o número completo, com 11 dígitos."
+            : "Nenhum cidadão encontrado. Confira o que foi digitado ou cadastre a pessoa abaixo."}
+        </p>
       )}
 
       {!cidadao && resultados.length > 0 && (

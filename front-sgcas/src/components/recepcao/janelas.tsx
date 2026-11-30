@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Send } from "lucide-react";
 import {
   Dialog,
@@ -10,11 +11,88 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button, Field, SecondaryButton, Select } from "@/components/ui";
+import { Button, Field, Input, SecondaryButton, Select } from "@/components/ui";
 import { AvisoDeDuplicidade } from "@/components/duplicidade/aviso";
 import type { AcaoAtendimento, ResultadoAtendimento } from "@/components/recepcao/tipos";
+import { useAuth } from "@/lib/auth";
 import { formatarDataHora } from "@/lib/datas";
+import { normalizarBusca } from "@/lib/utils";
 import type { AlertaDeDuplicidade, EncaminhamentoResumo, Servico } from "@/types/sgcas";
+
+/**
+ * O serviço pedido, com busca e agrupado por unidade.
+ *
+ * São dezenas de serviços, e o mesmo nome se repete em várias unidades ("Cesta básica" em
+ * cada CRAS): numa lista corrida, achar o certo era rolar e comparar o fim de cada linha.
+ * O filtro estreita a lista pelo nome do serviço ou da unidade, sem acento, e os grupos
+ * separam as unidades, a do atendente primeiro. O escolhido continua na lista mesmo fora
+ * do filtro, para o campo não perder o valor. O campo segue sendo o seletor nativo, que
+ * funciona com teclado, leitor de tela e celular.
+ */
+function SeletorDeServico({
+  servicos,
+  valor,
+  onChange,
+}: {
+  servicos: Servico[];
+  valor: string;
+  onChange: (id: string) => void;
+}) {
+  const { user } = useAuth();
+  const [filtro, setFiltro] = useState("");
+  const palavras = normalizarBusca(filtro).split(/\s+/).filter(Boolean);
+  const visiveis = servicos.filter((servico) => {
+    if (servico.id === valor) return true;
+    const texto = normalizarBusca(`${servico.nome} ${servico.unidade_nome}`);
+    return palavras.every((palavra) => texto.includes(palavra));
+  });
+
+  const grupos: { id: string; nome: string; servicos: Servico[] }[] = [];
+  for (const servico of visiveis) {
+    let grupo = grupos.find((item) => item.id === servico.unidade);
+    if (!grupo) {
+      grupo = { id: servico.unidade, nome: servico.unidade_nome, servicos: [] };
+      grupos.push(grupo);
+    }
+    grupo.servicos.push(servico);
+  }
+  const propria = user?.unidade?.id;
+  grupos.sort((a, b) => {
+    if (a.id === propria) return -1;
+    if (b.id === propria) return 1;
+    return a.nome.localeCompare(b.nome, "pt-BR");
+  });
+
+  const nenhum = palavras.length > 0 && visiveis.every((servico) => servico.id === valor);
+
+  return (
+    <>
+      <Field label="Procurar serviço" hint={nenhum ? "Nenhum serviço com esse nome. Confira o que foi digitado." : undefined}>
+        <Input
+          type="search"
+          value={filtro}
+          onChange={(event) => setFiltro(event.target.value)}
+          placeholder="Nome do serviço ou da unidade"
+          autoComplete="off"
+        />
+      </Field>
+      <Field label="Serviço solicitado">
+        <Select value={valor} onChange={(event) => onChange(event.target.value)} required>
+          <option value="">Selecione o serviço</option>
+          {grupos.map((grupo) => (
+            <optgroup key={grupo.id} label={grupo.id === propria ? `${grupo.nome} (sua unidade)` : grupo.nome}>
+              {grupo.servicos.map((servico) => (
+                <option key={servico.id} value={servico.id}>
+                  {servico.nome} — {servico.unidade_nome}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </Select>
+      </Field>
+    </>
+  );
+}
 
 /** O registro do balcão: o serviço pedido e, conforme o desfecho, a senha ou o motivo da finalização. */
 export function JanelaDeRegistro({
@@ -81,16 +159,7 @@ export function JanelaDeRegistro({
         </DialogHeader>
 
         <div className="grid gap-4">
-          <Field label="Serviço solicitado">
-            <Select value={servicoId} onChange={(event) => onServico(event.target.value)} required>
-              <option value="">Selecione o serviço</option>
-              {servicos.map((servico) => (
-                <option key={servico.id} value={servico.id}>
-                  {servico.nome} — {servico.unidade_nome}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          <SeletorDeServico servicos={servicos} valor={servicoId} onChange={onServico} />
 
           {acao === "ENCAMINHADO" && (
             // Sem "Urgente": urgência é avaliação técnica, e a API rebaixa a da recepção para

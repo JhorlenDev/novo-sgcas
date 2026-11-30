@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarClock, ClipboardList, MapPinned } from "lucide-react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarClock, ClipboardList, MapPinned, Search } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import {
@@ -12,19 +12,35 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Badge, Button, Card, DadosEmLista, EmptyState, Field, PageHeader, SecondaryButton, SectionHeading, Select, Stat } from "@/components/ui";
+import { Badge, Button, Card, DadosEmLista, EmptyState, Field, Input, PageHeader, SecondaryButton, SectionHeading, Select, Stat } from "@/components/ui";
 import { api, avisoDeCarga, lerOuPadrao } from "@/lib/api";
 import { rotuloPrioridade, rotuloSituacao, tomDaPrioridade, tomDoCaso } from "@/lib/casos";
 import { formatarData, formatarDataHora } from "@/lib/datas";
-import type { AcaoItinerante, Caso } from "@/types/sgcas";
+import type { AcaoItinerante, Caso, ResumoDosCasos } from "@/types/sgcas";
 
 type OrigemFiltro = "todos" | "sede" | "itinerante";
 
+/** Casos por página: o bastante para a rotina, sem trazer a unidade inteira de uma vez. */
+const POR_PAGINA = 50;
+
+const SITUACOES = ["EM_TRIAGEM", "EM_ATENDIMENTO", "CONCLUIDO", "ENCAMINHADO", "CANCELADO"];
+
+function numero(valor: number | undefined) {
+  return valor === undefined ? "—" : valor.toLocaleString("pt-BR");
+}
+
 export default function CasosPage() {
   const [casos, setCasos] = useState<Caso[]>([]);
+  const [resumo, setResumo] = useState<ResumoDosCasos | null>(null);
   const [acoes, setAcoes] = useState<AcaoItinerante[]>([]);
+  const [busca, setBusca] = useState("");
+  // A busca aplicada: a digitada, depois de uma pausa, para não consultar a cada letra.
+  const [termo, setTermo] = useState("");
+  const [situacao, setSituacao] = useState("");
   const [origem, setOrigem] = useState<OrigemFiltro>("todos");
   const [acaoSelecionada, setAcaoSelecionada] = useState("");
+  const [carregando, setCarregando] = useState(true);
+  const [carregandoMais, setCarregandoMais] = useState(false);
   const [casoSelecionado, setCasoSelecionado] = useState<Caso | null>(null);
   const [mensagem, setMensagem] = useState("");
   const [erroCarga, setErroCarga] = useState("");
@@ -32,17 +48,62 @@ export default function CasosPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [conclusao, setConclusao] = useState<{ situacao: FormDataEntryValue | null; relato: FormDataEntryValue | null } | null>(null);
+  // Cada carga da primeira página ganha um número. Uma resposta atrasada de filtros antigos
+  // (ou "carregar mais" de uma lista que já mudou) não substitui a lista atual.
+  const geracao = useRef(0);
 
-  const carregar = useCallback(async () => {
+  // Os filtros que valem para a lista e para os totais. A situação fica de fora: os
+  // cartões mostram a divisão inteira, e ela só filtra a lista.
+  const filtros = useMemo(() => {
     const params = new URLSearchParams();
     if (origem !== "todos") params.set("origem", origem);
     if (acaoSelecionada) params.set("acao_itinerante", acaoSelecionada);
-    const query = params.toString();
+    if (termo) params.set("busca", termo);
+    return params.toString();
+  }, [acaoSelecionada, origem, termo]);
+
+  const rotaDaLista = useCallback((deslocamento: number) => {
+    const params = new URLSearchParams(filtros);
+    if (situacao) params.set("situacao", situacao);
+    params.set("limite", String(POR_PAGINA));
+    if (deslocamento) params.set("deslocamento", String(deslocamento));
+    return `/cases/?${params.toString()}`;
+  }, [filtros, situacao]);
+
+  const carregar = useCallback(async () => {
+    const minha = ++geracao.current;
+    setCarregando(true);
     const falhas: string[] = [];
-    const data = await lerOuPadrao<Caso[]>(`/cases/${query ? `?${query}` : ""}`, [], () => falhas.push("os acompanhamentos"));
-    setCasos(data);
+    const [pagina, totais] = await Promise.all([
+      lerOuPadrao<Caso[]>(rotaDaLista(0), [], () => falhas.push("os acompanhamentos")),
+      lerOuPadrao<ResumoDosCasos | null>(`/cases/resumo${filtros ? `?${filtros}` : ""}`, null, () => falhas.push("os totais dos acompanhamentos")),
+    ]);
+    if (minha !== geracao.current) return;
+    setCasos(pagina);
+    setResumo(totais);
     setErroCarga(avisoDeCarga(falhas));
-  }, [acaoSelecionada, origem]);
+    setCarregando(false);
+  }, [filtros, rotaDaLista]);
+
+  async function carregarMais() {
+    const minha = geracao.current;
+    setCarregandoMais(true);
+    const falhas: string[] = [];
+    const pagina = await lerOuPadrao<Caso[]>(rotaDaLista(casos.length), [], () => falhas.push("mais acompanhamentos"));
+    setCarregandoMais(false);
+    if (minha !== geracao.current) return;
+    // Um caso aberto entre uma página e outra empurra a lista: o que já está na tela não se repete.
+    setCasos((atuais) => {
+      const vistos = new Set(atuais.map((caso) => caso.id));
+      return [...atuais, ...pagina.filter((caso) => !vistos.has(caso.id))];
+    });
+    setErroCarga(avisoDeCarga(falhas));
+  }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTermo(busca.trim()), 350);
+    return () => window.clearTimeout(timer);
+  }, [busca]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -67,11 +128,16 @@ export default function CasosPage() {
     if (valor !== "itinerante") setAcaoSelecionada("");
   }
 
-  const resumo = useMemo(() => ({
-    triagem: casos.filter((caso) => caso.situacao === "EM_TRIAGEM").length,
-    atendimento: casos.filter((caso) => caso.situacao === "EM_ATENDIMENTO").length,
-    finalizados: casos.filter((caso) => ["CONCLUIDO", "ENCAMINHADO"].includes(caso.situacao)).length,
-  }), [casos]);
+  // Os números vêm do resumo, contado no banco. Antes eram contados aqui sobre a lista,
+  // que parava em 100 casos, e erravam assim que a unidade passava disso.
+  const porSituacao = resumo?.por_situacao;
+  // `undefined` quando os totais não carregaram: o cartão mostra "—", não um zero falso.
+  const daSituacao = (chave: string) => (porSituacao ? porSituacao[chave] ?? 0 : undefined);
+  const finalizados = porSituacao ? (porSituacao.CONCLUIDO ?? 0) + (porSituacao.ENCAMINHADO ?? 0) : undefined;
+  // Lista e totais são duas leituras: um caso aberto entre elas não faz a tela dizer "51 de 50".
+  const totalDaLista = Math.max(resumo ? (situacao ? daSituacao(situacao) ?? 0 : resumo.total) : 0, casos.length);
+  const temMais = casos.length < totalDaLista;
+  const filtrando = Boolean(termo || situacao || origem !== "todos" || acaoSelecionada);
 
   function prepararConclusao(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -120,18 +186,43 @@ export default function CasosPage() {
       {mensagem && <div className="notice mb-4" role="status">{mensagem}</div>}
 
       <div className="grid gap-4 sm:grid-cols-3">
-        <Stat label="Em triagem" value={resumo.triagem.toLocaleString("pt-BR")} hint="Criados pela recepção, aguardando chamada." />
-        <Stat label="Em atendimento" value={resumo.atendimento.toLocaleString("pt-BR")} hint="Já assumidos por um atendente." />
-        <Stat label="Finalizados e encaminhados" value={resumo.finalizados.toLocaleString("pt-BR")} hint="Com relato ou desfecho registrado." />
+        <Stat label="Em triagem" value={numero(daSituacao("EM_TRIAGEM"))} hint="Criados pela recepção, aguardando chamada." />
+        <Stat label="Em atendimento" value={numero(daSituacao("EM_ATENDIMENTO"))} hint="Já assumidos por um atendente." />
+        <Stat label="Finalizados e encaminhados" value={numero(finalizados)} hint="Com relato ou desfecho registrado." />
       </div>
 
       <Card className="mt-4">
-        <SectionHeading title="Lista de acompanhamentos" count={casos.length} />
+        <SectionHeading
+          title="Lista de acompanhamentos"
+          count={totalDaLista}
+          action={carregando ? <span className="text-sm text-meta-slate" role="status">Carregando...</span> : undefined}
+        />
         <p className="-mt-1 mb-4 text-sm text-meta-slate">
-          Filtre por origem para separar os atendimentos da unidade dos casos de ações itinerantes.
+          Busque pelo nome do cidadão ou pelo protocolo. Filtre por situação, ou por origem para separar os atendimentos da unidade dos casos de ações itinerantes.
         </p>
 
-        <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
+        <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Field label="Buscar">
+            <span className="relative block">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-meta-slate" aria-hidden="true" />
+              <Input
+                type="search"
+                className="pl-10"
+                value={busca}
+                onChange={(event) => setBusca(event.target.value)}
+                placeholder="Nome ou protocolo"
+                autoComplete="off"
+              />
+            </span>
+          </Field>
+          <Field label="Situação">
+            <Select value={situacao} onChange={(event) => setSituacao(event.target.value)}>
+              <option value="">Todas as situações</option>
+              {SITUACOES.map((valor) => (
+                <option key={valor} value={valor}>{rotuloSituacao(valor)}</option>
+              ))}
+            </Select>
+          </Field>
           <Field label="Origem">
             <Select value={origem} onChange={(event) => alterarOrigem(event.target.value as OrigemFiltro)}>
               <option value="todos">Todos os acompanhamentos</option>
@@ -156,7 +247,11 @@ export default function CasosPage() {
         </div>
 
         {casos.length === 0 ? (
-          <EmptyState title="Sem acompanhamentos" text="Quando a recepção gerar uma senha, o caso aparece aqui." />
+          carregando ? null : filtrando ? (
+            <EmptyState title="Nenhum acompanhamento encontrado" text="Confira a busca ou os filtros escolhidos." />
+          ) : (
+            <EmptyState title="Sem acompanhamentos" text="Quando a recepção gerar uma senha, o caso aparece aqui." />
+          )
         ) : (
           <ul className="grid gap-2.5">
             {casos.map((caso) => (
@@ -200,6 +295,19 @@ export default function CasosPage() {
               </li>
             ))}
           </ul>
+        )}
+
+        {casos.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-meta-divider pt-4">
+            <p className="text-sm text-meta-slate" role="status">
+              Mostrando {casos.length.toLocaleString("pt-BR")} de {totalDaLista.toLocaleString("pt-BR")}
+            </p>
+            {temMais && (
+              <SecondaryButton type="button" onClick={() => void carregarMais()} disabled={carregandoMais || carregando}>
+                {carregandoMais ? "Carregando..." : "Carregar mais"}
+              </SecondaryButton>
+            )}
+          </div>
         )}
       </Card>
 

@@ -61,10 +61,10 @@ def _caso_da_senha(senha):
 @api_view(['GET'])
 @permission_classes([Recepcao])
 def fila(request):
-    """Quem está aguardando na unidade. Estritamente operacional, por unidade."""
+    """Quem está aguardando hoje na unidade. Estritamente operacional, por unidade."""
     escopo = resolver_filtro(request.user, request.query_params.get('unidade'))
     aguardando = (
-        SenhaDaFila.objects.filter(situacao=SenhaDaFila.Situacao.AGUARDANDO, **escopo)
+        SenhaDaFila.aguardando_do_dia().filter(**escopo)
         .select_related('cidadao')
         .annotate(ordem_prioridade=_ordem_de_prioridade())
         .order_by('ordem_prioridade', 'criado_em')
@@ -76,10 +76,11 @@ def _grupos_do_painel(operador):
     hoje = timezone.localtime(timezone.now()).date()
     unidade_id = operador.unidade_id
     fila = SenhaDaFila.objects.filter(unidade_id=unidade_id) if unidade_id else SenhaDaFila.objects.none()
+    aguardando = SenhaDaFila.aguardando_do_dia().filter(unidade_id=unidade_id) if unidade_id else SenhaDaFila.objects.none()
     casos = Caso.vigentes.filter(unidade_id=unidade_id) if unidade_id else Caso.vigentes.none()
     return {
         'atendidos_hoje': fila.filter(atendido_por=operador, situacao=SenhaDaFila.Situacao.ATENDIDO, finalizado_em__date=hoje),
-        'aguardando_na_fila': fila.filter(situacao=SenhaDaFila.Situacao.AGUARDANDO),
+        'aguardando_na_fila': aguardando,
         'em_atendimento': fila.filter(situacao=SenhaDaFila.Situacao.EM_ATENDIMENTO),
         'finalizados_hoje': casos.filter(tecnico=operador, fechado_em__date=hoje, situacao__in=[Caso.Situacao.CONCLUIDO, Caso.Situacao.ENCAMINHADO]),
         'casos_em_acompanhamento': casos.exclude(situacao__in=Caso.ENCERRADAS),
@@ -91,7 +92,7 @@ def _grupos_do_painel(operador):
 def painel_da_fila(request):
     grupos = _grupos_do_painel(request.user)
     ultimos = Caso.vigentes.filter(unidade_id=request.user.unidade_id, tecnico=request.user) if request.user.unidade_id else Caso.vigentes.none()
-    ultimos = ultimos.select_related('cidadao', 'unidade', 'tecnico', 'servico').order_by('-atualizado_em')[:8]
+    ultimos = ultimos.select_related('cidadao', 'unidade', 'tecnico', 'servico', 'acao_itinerante').order_by('-atualizado_em')[:8]
     return Response({
         **{nome: registros.count() for nome, registros in grupos.items()},
         'ultimos_atendimentos': CasoSerializer(ultimos, many=True).data,
@@ -105,7 +106,7 @@ def detalhes_do_painel(request, grupo):
     if registros is None:
         return Response({'detalhe': 'Indicador não encontrado.'}, status=status.HTTP_404_NOT_FOUND)
     if grupo in ('finalizados_hoje', 'casos_em_acompanhamento'):
-        registros = registros.select_related('cidadao', 'unidade', 'tecnico', 'servico').order_by('-atualizado_em', 'id')
+        registros = registros.select_related('cidadao', 'unidade', 'tecnico', 'servico', 'acao_itinerante').order_by('-atualizado_em', 'id')
         return Response({'tipo': 'casos', 'registros': CasoSerializer(registros, many=True).data})
     registros = registros.select_related('cidadao').annotate(ordem_prioridade=_ordem_de_prioridade()).order_by('ordem_prioridade', 'criado_em', 'id')
     return Response({'tipo': 'senhas', 'registros': SenhaSerializer(registros, many=True).data})
@@ -229,8 +230,8 @@ def chamar_proximo(request):
         return Response(_montar_atendimento(atual, operador))
 
     proxima = (
-        SenhaDaFila.objects.select_for_update(skip_locked=True)
-        .filter(situacao=SenhaDaFila.Situacao.AGUARDANDO, unidade_id=operador.unidade_id)
+        SenhaDaFila.aguardando_do_dia().select_for_update(skip_locked=True)
+        .filter(unidade_id=operador.unidade_id)
         .annotate(ordem_prioridade=_ordem_de_prioridade())
         .order_by('ordem_prioridade', 'criado_em')
         .first()
