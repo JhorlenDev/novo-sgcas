@@ -7,7 +7,7 @@ Este projeto expõe a API consumida pelo `front-sgcas`, integra login via Keyclo
 ## Stack
 
 - Python 3.12
-- Django 5.1
+- Django 5.2 LTS
 - Django REST Framework
 - PostgreSQL
 - Keycloak/Tefé Cidadão
@@ -44,7 +44,11 @@ KEYCLOAK_CLIENT_SECRET=troque-pelo-secret-real
 KEYCLOAK_REDIRECT_URI=http://localhost:3000/api/auth/keycloak/callback
 ```
 
-### 3. Subir banco com Docker
+### 3. Subir o banco
+
+Há duas formas. As duas deixam o banco em `127.0.0.1:5434`, com o mesmo usuário, senha e nome de banco, então o `.env` não muda de uma para a outra.
+
+#### Com Docker
 
 ```bash
 docker compose -f docker-compose.yml -f compose.dev.yml up -d --wait postgres
@@ -58,6 +62,38 @@ database: sgcas
 user: sgcas
 password: valor de POSTGRES_PASSWORD
 ```
+
+#### Sem Docker
+
+Para computador com pouca memória ou pouco disco. O Docker no Windows roda uma máquina virtual inteira só para o banco. Instalado direto na máquina, o PostgreSQL usa uns 20–30 MB de RAM e cerca de 200 MB de disco. Use a versão **16**, a mesma da produção. A produção continua com Docker: isto vale só para desenvolver.
+
+**Windows**, com o pacote zip (sem instalador e sem precisar de administrador):
+
+1. Baixe o *zip archive* do PostgreSQL 16 para Windows x64 em <https://www.enterprisedb.com/download-postgresql-binaries>.
+2. Extraia a pasta `pgsql` em `%USERPROFILE%\dev\pgsql` (ou outro lugar, ajustando os comandos). Só `bin`, `lib` e `share` são necessárias: pode apagar `pgAdmin 4`, `StackBuilder`, `doc`, `include` e `symbols`. Com só as três, o programa ocupa cerca de 125 MB.
+3. No PowerShell, crie o banco uma única vez. O `initdb` pede uma senha: use a de `DATABASE_URL`.
+
+   ```powershell
+   $PG = "$env:USERPROFILE\dev\pgsql\bin"; $DATA = "$env:USERPROFILE\dev\pgdata"
+
+   & "$PG\initdb.exe" -D $DATA -U sgcas -W -A scram-sha-256 -E UTF8 --locale=C
+   Add-Content "$DATA\postgresql.conf" "`nport = 5434`nlisten_addresses = 'localhost'"
+   & "$PG\pg_ctl.exe" start -D $DATA -l "$DATA\inicializacao.log" -w
+   & "$PG\createdb.exe" -h 127.0.0.1 -p 5434 -U sgcas sgcas
+   ```
+
+   Como no container, `sgcas` é o dono do servidor. Isso também deixa o `manage.py test` criar o banco de testes.
+
+O banco **não liga sozinho** com o Windows. Ligue antes de subir a API e desligue ao terminar, para devolver a memória:
+
+```powershell
+& "$env:USERPROFILE\dev\pgsql\bin\pg_ctl.exe" start -D "$env:USERPROFILE\dev\pgdata" -l "$env:USERPROFILE\dev\pgdata\inicializacao.log" -w
+& "$env:USERPROFILE\dev\pgsql\bin\pg_ctl.exe" stop -D "$env:USERPROFILE\dev\pgdata"
+```
+
+Se quiser, guarde essas duas linhas em `pg-ligar.cmd` e `pg-desligar.cmd` numa pasta do `PATH`.
+
+**Linux e macOS:** instale o PostgreSQL 16 pelo gerenciador de pacotes (`postgresql-16` no apt, `postgresql@16` no Homebrew), crie o usuário `sgcas` como superusuário, com a senha de `DATABASE_URL`, e o banco `sgcas`. Depois ponha a porta do pacote em `DATABASE_URL` ou mude `port` para `5434` no `postgresql.conf`.
 
 ### 4. Rodar migrations
 
@@ -90,6 +126,7 @@ http://localhost:8000/api
 
 ```bash
 cp .env.example .env
+# edite o .env: POSTGRES_PASSWORD (sem valor padrão; o Compose recusa subir sem ela) e as chaves
 docker compose up -d --build
 ```
 
@@ -109,6 +146,30 @@ docker compose up -d
 Pular o `migrate` deixa a API no ar contra um esquema desatualizado, e os
 endpoints que usam as colunas novas falham em tempo de requisição.
 
+### O container é fechado de propósito
+
+A API roda **sem root** (uid `10001`), com o sistema de arquivos **somente leitura**, sem
+capacidades extras e sem poder ganhar privilégio (`read_only`, `cap_drop: ALL` e
+`no-new-privileges` no `docker-compose.yml`). Só dois lugares aceitam escrita: `/tmp` e o
+volume dos anexos. Quem conseguir executar algo dentro do container não consegue alterar o
+código. Os anexos (RG, comprovantes) ficam no volume do Docker `armazenamento`, que já nasce
+com o dono certo.
+
+Backup e restauração dos anexos (o volume se chama `api-sgcas_armazenamento` quando o
+Compose roda dentro da pasta `api-sgcas`):
+
+```bash
+# backup
+docker run --rm -v api-sgcas_armazenamento:/dados:ro -v "$PWD":/backup alpine \
+  tar czf /backup/anexos-$(date +%F).tar.gz -C /dados .
+# restauração (o chown devolve o dono ao usuário da API)
+docker run --rm -v api-sgcas_armazenamento:/dados -v "$PWD":/backup alpine \
+  sh -c "cd /dados && tar xzf /backup/anexos-AAAA-MM-DD.tar.gz && chown -R 10001:10001 /dados"
+```
+
+Quem usava a antiga pasta `./armazenamento` do servidor copia o conteúdo para o volume com o
+mesmo comando de restauração (empacotando a pasta com `tar czf`).
+
 ### Variáveis que precisam de valor real
 
 `.env.example` traz só marcadores. Antes de expor a API:
@@ -116,7 +177,7 @@ endpoints que usam as colunas novas falham em tempo de requisição.
 | Variável | Observação |
 | --- | --- |
 | `DEBUG` | `False` |
-| `ALLOWED_HOSTS` | domínio real da API |
+| `ALLOWED_HOSTS` | host de `SGCAS_API_URL` (ex.: `localhost`); o Next troca o `Host`, então o domínio público não chega à API |
 | `DJANGO_SECRET_KEY` | a API se recusa a subir com a chave padrão e `DEBUG=False` |
 | `POSTGRES_PASSWORD` | senha do banco |
 | `CORS_ORIGIN` / `FRONTEND_URL` | domínio do front |
@@ -124,14 +185,16 @@ endpoints que usam as colunas novas falham em tempo de requisição.
 
 ### Cifragem dos dados pessoais
 
-Desligada por padrão. Para ligar, gere **duas** chaves distintas:
+Obrigatória em produção: com `DEBUG=False` a API não sobe com a cifragem desligada nem
+com as chaves ausentes, inválidas ou iguais. Em desenvolvimento é opcional. Gere **duas**
+chaves distintas:
 
 ```bash
 python -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"
 ```
 
-Preencha `PII_ENCRYPTION_KEY` e `PII_HMAC_KEY`, ponha `PII_ENCRYPTION_ENABLED=true`
-e rode o backfill:
+Preencha `PII_ENCRYPTION_KEY` e `PII_HMAC_KEY` (e `PII_ENCRYPTION_ENABLED=true`, que em
+produção já é o padrão) e, se o banco já tem cadastros, rode o backfill:
 
 ```bash
 docker compose run --rm api python manage.py cifrar_dados_pessoais --simular
@@ -141,6 +204,11 @@ docker compose run --rm api python manage.py cifrar_dados_pessoais
 O backfill não é opcional numa base que já tem cadastros: com a cifragem ligada
 a busca por documento passa a usar índice cego, e quem foi gravado antes não tem
 índice — sumiria da consulta por CPF, NIS e e-mail sem erro nenhum na tela.
+
+O índice de CPF e NIS é calculado sobre os dígitos, então a busca acha o cadastro com ou sem
+pontos e traço, e o mesmo CPF nas duas grafias é um cadastro só. O comando também refaz os
+índices gravados antes dessa regra: rode-o de novo ao atualizar o código numa base que já
+tinha cifragem (`--simular` mostra quantos serão refeitos).
 
 **Guarde as chaves fora do servidor.** Sem elas não há como decifrar o que já
 foi gravado.
@@ -320,6 +388,6 @@ set -a; . ./.env; set +a
 
 - Não commite `.env`.
 - Use `.env.example` como base.
-- Dados sensíveis de cidadão podem ser cifrados ativando `PII_ENCRYPTION_ENABLED` —
-  numa base já povoada, rode `manage.py cifrar_dados_pessoais` logo em seguida.
+- Os dados sensíveis de cidadão são cifrados (`PII_ENCRYPTION_ENABLED`, obrigatório em
+  produção) — numa base já povoada, rode `manage.py cifrar_dados_pessoais` logo em seguida.
 - Antes de produção, revise migrations e variáveis do Keycloak.

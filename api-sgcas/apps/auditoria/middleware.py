@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from apps.auditoria.models import RegistroDeAuditoria
 from apps.auditoria.redacao import redigir
+from apps.comum.rede import ip_do_cliente
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,11 @@ logger = logging.getLogger(__name__)
 # Auditar todo GET encheria a trilha de consulta a lista de unidades e catálogo
 # de demandas, e a informação que importa — quem abriu o prontuário de fulano —
 # ficaria enterrada no ruído.
-LEITURAS_AUDITADAS = ('/api/citizens', '/api/reception', '/api/queues/chamar-proximo')
+LEITURAS_AUDITADAS = (
+    '/api/citizens', '/api/reception', '/api/queues/chamar-proximo',
+    # O relato do caso e a ficha do encaminhamento: dado sensível (violência, saúde).
+    '/api/cases', '/api/referrals',
+)
 
 # Fora da trilha: o próprio módulo de auditoria (evita recursão) e o fluxo de
 # autenticação, cujos corpos carregam token.
@@ -61,8 +66,18 @@ class TrilhaDeAuditoria:
         return resposta
 
     def _corpo(self, request) -> dict | None:
-        """Lê o corpo antes da view consumi-lo."""
+        """
+        Lê o corpo JSON antes da view consumi-lo.
+
+        Só JSON entra na trilha. Ler `request.body` de um upload (multipart)
+        carrega o arquivo inteiro na memória e esbarra em
+        DATA_UPLOAD_MAX_MEMORY_SIZE (2,5 MB): era a própria auditoria que
+        recusava com 400 qualquer anexo maior que isso, antes de a view vê-lo.
+        O conteúdo de um arquivo não tem lugar na trilha de qualquer forma.
+        """
         if request.method not in ('POST', 'PUT', 'PATCH'):
+            return None
+        if request.content_type != 'application/json':
             return None
         try:
             return json.loads(request.body or b'{}')
@@ -100,13 +115,7 @@ class TrilhaDeAuditoria:
             entidade=entidade,
             entidade_id=entidade_id,
             dados_depois=redigir(corpo) if corpo else None,
-            endereco_ip=self._ip(request),
+            endereco_ip=ip_do_cliente(request),
             navegador=(request.META.get('HTTP_USER_AGENT') or '')[:400] or None,
             criado_em=timezone.now(),
         ).save(force_insert=True)
-
-    def _ip(self, request) -> str | None:
-        encaminhado = request.META.get('HTTP_X_FORWARDED_FOR')
-        if encaminhado:
-            return encaminhado.split(',')[0].strip()
-        return request.META.get('REMOTE_ADDR')

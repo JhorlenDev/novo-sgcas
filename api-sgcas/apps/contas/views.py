@@ -1,16 +1,19 @@
 """Rotas de entrada e saida pelo Tefe Cidadao."""
 from __future__ import annotations
 
-import secrets
 import logging
+import secrets
+import time
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.http import HttpResponseRedirect, JsonResponse
+from django.middleware.csrf import get_token
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.contas import keycloak
-from apps.contas.autenticacao import CHAVE_ID_TOKEN, CHAVE_OPERADOR
-from apps.contas.servicos import AcessoPendente, entrar, registrar_pedido
+from apps.contas.autenticacao import CHAVE_ID_TOKEN, CHAVE_LOGIN_EM, CHAVE_OPERADOR
+from apps.contas.servicos import AcessoPendente, ContaEmConflito, entrar, registrar_pedido
 
 CHAVE_STATE = 'kc_state'
 CHAVE_PEDIDO_ACESSO = 'pending_access_claims'
@@ -30,7 +33,7 @@ def login(request):
     """Manda a pessoa ao Tefé Cidadão, guardando o `state` na sessão."""
     state = secrets.token_urlsafe(32)
     request.session[CHAVE_STATE] = state
-    logger.info('Login SGCAS iniciado via Keycloak. session_key=%s', request.session.session_key)
+    logger.info('Login SGCAS iniciado via Keycloak.')
     return HttpResponseRedirect(keycloak.url_de_login(state, _redirect_uri()))
 
 
@@ -42,18 +45,19 @@ def callback(request):
     É um fluxo aberto no navegador: erro aqui não pode virar JSON cru na tela,
     então cada desfecho leva a pessoa a uma página que explica o que houve.
     """
+    # Emite o cookie `csrftoken` que o front devolve em `X-CSRFToken`. Tem de
+    # ser aqui: quem cai em /waiting-approval não chama /auth/me, e sem o token
+    # o botão de reenviar a solicitação seria recusado.
+    get_token(request)
+
     esperado = request.session.pop(CHAVE_STATE, None)
     if not esperado or esperado != request.GET.get('state'):
-        logger.warning(
-            'Callback Keycloak recusado: state invalido. tinha_state=%s session_key=%s',
-            bool(esperado),
-            request.session.session_key,
-        )
+        logger.warning('Callback Keycloak recusado: state invalido. tinha_state=%s', bool(esperado))
         return HttpResponseRedirect(_frontend('/login?erro=estado-invalido'))
 
     codigo = request.GET.get('code')
     if not codigo:
-        logger.warning('Callback Keycloak recusado: sem codigo. session_key=%s', request.session.session_key)
+        logger.warning('Callback Keycloak recusado: sem codigo.')
         return HttpResponseRedirect(_frontend('/login?erro=sem-codigo'))
 
     claims = {}
@@ -70,13 +74,24 @@ def callback(request):
         }
         logger.warning('Login Keycloak pendente: usuario sem papel SGCAS no client.')
         return HttpResponseRedirect(_frontend('/waiting-approval'))
+    except ContaEmConflito as erro:
+        logger.warning(
+            'Login Keycloak recusado: %s. keycloak_id=%s email=%s',
+            erro.motivo, claims.get('sub'), claims.get('email'),
+        )
+        return HttpResponseRedirect(_frontend(f'/login?erro={erro.motivo}'))
     except keycloak.ErroDoKeycloak as erro:
-        logger.warning('Erro no login Keycloak: %s', erro)
-        return HttpResponseRedirect(_frontend('/login?erro=sem-acesso'))
+        # A tela recebe a causa e o detalhe técnico: quem não tem acesso ao servidor
+        # consegue saber o que houve. O log guarda a resposta inteira do Keycloak.
+        logger.warning('Erro no login Keycloak: motivo=%s detalhe=%s. %s', erro.motivo, erro.detalhe, erro)
+        volta = {'erro': erro.motivo, 'ref': erro.detalhe} if erro.detalhe else {'erro': erro.motivo}
+        return HttpResponseRedirect(_frontend(f'/login?{urlencode(volta)}'))
 
     request.session.cycle_key()
     request.session[CHAVE_OPERADOR] = operador.id
     request.session[CHAVE_ID_TOKEN] = tokens.get('id_token', '')
+    # A contagem da vida máxima da sessão começa aqui e não é renovada pelo uso.
+    request.session[CHAVE_LOGIN_EM] = time.time()
     logger.info('Login SGCAS concluido: operador=%s papel=%s email=%s', operador.id, operador.papel, operador.email)
 
     return HttpResponseRedirect(_frontend('/dashboard'))

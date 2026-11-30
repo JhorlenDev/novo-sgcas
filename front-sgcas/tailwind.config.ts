@@ -11,6 +11,7 @@ const config: Config = {
       screens: { '2xl': '1440px' },
     },
     extend: {
+      screens: { xs: '480px' },
       fontFamily: {
         sans: ['var(--font-nunito)', 'Nunito', 'Noto Sans', 'Helvetica', 'Arial', 'sans-serif'],
       },

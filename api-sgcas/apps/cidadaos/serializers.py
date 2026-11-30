@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from apps.cidadaos.anexos import TipoDeDocumento
 from apps.cidadaos.models import Cidadao
 
 
@@ -31,6 +32,17 @@ class CidadaoSerializer(serializers.ModelSerializer):
             'acao_itinerante', 'criado_em', 'atualizado_em',
         ]
         read_only_fields = ['id', 'criado_em', 'atualizado_em']
+
+    def to_representation(self, instance):
+        # `anexos` é o JSON gravado no cadastro, com o nome do arquivo em disco e o da
+        # miniatura. Isso é detalhe interno (o download passa pela API, pelo id do
+        # anexo): não sai nem aqui, nem na lista de anexos do prontuário.
+        dados = super().to_representation(instance)
+        dados['anexos'] = [
+            {chave: valor for chave, valor in anexo.items() if chave not in ('arquivo', 'miniatura')}
+            for anexo in (dados.get('anexos') or []) if isinstance(anexo, dict)
+        ]
+        return dados
 
 
 class EntradaDoHistoricoSerializer(serializers.Serializer):
@@ -80,3 +92,15 @@ class NovoCidadaoSerializer(serializers.ModelSerializer):
                                  'ou desmarque a criação do acesso.'
             })
         return dados
+
+
+class NovoAnexoSerializer(serializers.Serializer):
+    """
+    Os campos de texto de um envio de anexo (o arquivo é conferido à parte).
+
+    Sem tipo informado, vale `outro`.
+    """
+
+    tipo_documento = serializers.ChoiceField(
+        choices=TipoDeDocumento.choices, required=False, default=TipoDeDocumento.OUTRO,
+    )
