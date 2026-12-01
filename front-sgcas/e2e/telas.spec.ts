@@ -1,6 +1,6 @@
 import {
-  avisos, caso, cidadao, entrada, expect, operador, OUTRA_UNIDADE, painelDaRecepcao, resumoDosCasos, senha, servico, test, UNIDADE,
-  type SimuladorDeApi,
+  avisos, caso, cidadao, entrada, expect, operador, operadorNaLista, OUTRA_UNIDADE, painelDaRecepcao, resumoDosCasos, senha, servico,
+  test, UNIDADE, type SimuladorDeApi,
 } from "./apoio";
 
 /**
@@ -88,7 +88,7 @@ const TELAS: Array<{ caminho: string; titulo: string; simular: (api: SimuladorDe
   {
     caminho: "/admin/", titulo: "Usuários",
     simular: (api) => {
-      api.em("GET /api/users/", { json: [operador()] });
+      api.em("GET /api/users/", { json: [operadorNaLista()] });
       api.em("GET /api/access-requests/", { json: [] });
       api.em("GET /api/institutional/units", { json: [UNIDADE] });
     },
@@ -189,7 +189,7 @@ test.describe("falha de carga aparece como aviso, e 403 não", () => {
 
   test("Usuários: o coordenador não vê os pedidos de acesso (403) e não recebe aviso", async ({ page, api }) => {
     api.usuario(operador("COORDENADOR"));
-    api.em("GET /api/users/", { json: [operador("COORDENADOR")] });
+    api.em("GET /api/users/", { json: [operadorNaLista("COORDENADOR")] });
     api.em("GET /api/access-requests/", { status: 403, json: { detail: "Somente administradores." } });
     api.em("GET /api/institutional/units", { json: [UNIDADE] });
     await page.goto("/admin/");
@@ -239,6 +239,47 @@ test.describe("falha de carga aparece como aviso, e 403 não", () => {
     api.em("GET /api/institutional/units", { status: 500, json: { detail: "erro" } });
     await page.goto("/cidadaos/c1/");
     await expect(avisos(page)).toContainText("Não foi possível carregar as unidades de destino do encaminhamento");
+  });
+});
+
+test.describe("Usuários: lotação dos operadores", () => {
+  function simularUsuarios(api: SimuladorDeApi) {
+    api.em("GET /api/users/", { json: [operadorNaLista("ADMIN", { id: "op-2", nome: "Ana Admin" })] });
+    api.em("GET /api/access-requests/", { json: [] });
+    api.em("GET /api/institutional/units", { json: [UNIDADE, OUTRA_UNIDADE] });
+  }
+
+  test("mostra a unidade gravada, e salvar sem mexer nela não a apaga", async ({ page, api }) => {
+    simularUsuarios(api);
+    api.em("PUT /api/users/op-2/atualizar", { json: operadorNaLista("ADMIN", { id: "op-2", nome: "Ana Admin" }) });
+    await page.goto("/admin/");
+    // Antes o campo abria sempre em "Sem unidade": a tela lia `unidade.id`, e a lista manda só o id.
+    await expect(page.getByLabel("Unidade")).toHaveValue(UNIDADE.id);
+
+    await page.getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText("Operador atualizado.")).toBeVisible();
+    const [pedido] = api.chamadasA("PUT /api/users/op-2/atualizar");
+    expect(pedido.corpo).toMatchObject({ unidade_id: UNIDADE.id });
+  });
+
+  test("trocar a unidade envia a nova", async ({ page, api }) => {
+    simularUsuarios(api);
+    api.em("PUT /api/users/op-2/atualizar", {
+      json: operadorNaLista("ADMIN", { id: "op-2", nome: "Ana Admin", unidade: OUTRA_UNIDADE.id, unidade_nome: OUTRA_UNIDADE.nome }),
+    });
+    await page.goto("/admin/");
+    await page.getByLabel("Unidade").selectOption(OUTRA_UNIDADE.id);
+    await page.getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText("Operador atualizado.")).toBeVisible();
+    expect(api.chamadasA("PUT /api/users/op-2/atualizar")[0].corpo).toMatchObject({ unidade_id: OUTRA_UNIDADE.id });
+  });
+
+  test("quando a API recusa, a tela diz o motivo", async ({ page, api }) => {
+    simularUsuarios(api);
+    api.em("PUT /api/users/op-2/atualizar", { status: 400, json: { detalhe: "Você não pode desativar a própria conta." } });
+    await page.goto("/admin/");
+    await page.getByRole("button", { name: "Salvar" }).click();
+    await expect(page.getByText("Você não pode desativar a própria conta.")).toBeVisible();
   });
 });
 

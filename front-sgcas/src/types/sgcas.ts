@@ -43,6 +43,18 @@ export type Operador = {
   unidade: Unidade | null;
 };
 
+/**
+ * Um operador como vem na lista de `/users/` e na resposta de `/users/{id}/atualizar`.
+ *
+ * Não é o mesmo formato de `/auth/me`: aqui a unidade é só o id, com o nome ao lado.
+ * Ler `unidade.id` daqui dava sempre vazio, e a tela de Usuários mostrava todo mundo
+ * "Sem unidade" e apagava a unidade de quem fosse salvo sem escolhê-la de novo.
+ */
+export type OperadorNaLista = Omit<Operador, "unidade"> & {
+  unidade: string | null;
+  unidade_nome: string | null;
+};
+
 export type CidadaoLista = {
   id: string;
   nome: string;

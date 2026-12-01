@@ -1,6 +1,7 @@
 import { test as base, expect, type Page, type Route } from "@playwright/test";
 import type {
-  Caso, CidadaoLista, EntradaHistorico, Operador, PainelAtendente, PainelRecepcao, Papel, ResumoDosCasos, Senha, Servico, Unidade,
+  Caso, CidadaoLista, EntradaHistorico, Operador, OperadorNaLista, PainelAtendente, PainelRecepcao, Papel, ResumoDosCasos, Senha,
+  Servico, Unidade,
 } from "../src/types/sgcas";
 
 /**
@@ -109,6 +110,18 @@ export const OUTRA_UNIDADE: Unidade = { id: "unidade-2", nome: "CREAS", sigla: "
 
 export function operador(papel: Papel = "ADMIN", extra: Partial<Operador> = {}): Operador {
   return { id: "op-1", nome: "Operador de Teste", email: "operador@example.com", papel, ativo: true, unidade: UNIDADE, ...extra };
+}
+
+/**
+ * Um operador como a lista `/api/users/` o devolve: a unidade é só o id, com o nome ao lado.
+ * Simular essa lista com `operador()` (o formato de `/auth/me`) escondeu por muito tempo que a
+ * tela de Usuários mostrava todo mundo "Sem unidade".
+ */
+export function operadorNaLista(papel: Papel = "ADMIN", extra: Partial<OperadorNaLista> = {}): OperadorNaLista {
+  return {
+    id: "op-1", nome: "Operador de Teste", email: "operador@example.com", papel, ativo: true,
+    unidade: UNIDADE.id, unidade_nome: UNIDADE.nome, ...extra,
+  };
 }
 
 export function cidadao(extra: Partial<CidadaoLista> = {}): CidadaoLista {

@@ -5,8 +5,8 @@ import { CheckCircle2, Clock3, ShieldAlert, UserCog, UsersRound } from "lucide-r
 import { AppShell } from "@/components/app-shell";
 import { Badge, Button, Card, EmptyState, Field, Input, PageHeader, SectionHeading, Select, Stat } from "@/components/ui";
 import { formatarDataCurta } from "@/lib/datas";
-import { api, avisoDeCarga, lerOuPadrao } from "@/lib/api";
-import type { Operador, Papel, Unidade } from "@/types/sgcas";
+import { api, avisoDeCarga, lerOuPadrao, mensagemDaApi } from "@/lib/api";
+import type { OperadorNaLista, Papel, Unidade } from "@/types/sgcas";
 
 type Pedido = {
   id: string;
@@ -27,7 +27,7 @@ const papeis: Array<{ value: Papel; label: string; hint: string }> = [
 ];
 
 export default function AdminPage() {
-  const [operadores, setOperadores] = useState<Operador[]>([]);
+  const [operadores, setOperadores] = useState<OperadorNaLista[]>([]);
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [unidades, setUnidades] = useState<Unidade[]>([]);
   const [mensagem, setMensagem] = useState("");
@@ -36,7 +36,7 @@ export default function AdminPage() {
   async function carregar() {
     const falhas: string[] = [];
     const [users, requests, units] = await Promise.all([
-      lerOuPadrao<Operador[]>("/users/", [], () => falhas.push("os operadores")),
+      lerOuPadrao<OperadorNaLista[]>("/users/", [], () => falhas.push("os operadores")),
       // O coordenador abre esta tela, mas os pedidos são só do administrador: o 403 fica em silêncio.
       lerOuPadrao<Pedido[]>("/access-requests/", [], () => falhas.push("os pedidos de acesso")),
       lerOuPadrao<Unidade[]>("/institutional/units", [], () => falhas.push("as unidades")),
@@ -79,12 +79,13 @@ export default function AdminPage() {
       });
       setMensagem("Pedido aprovado. O usuário deve entrar novamente para receber o novo perfil.");
       await carregar();
-    } catch {
-      setMensagem("Não foi possível aprovar o pedido.");
+    } catch (erro) {
+      // O motivo da API ("Unidade não encontrada", Tefé Cidadão fora do ar...) diz o que fazer.
+      setMensagem(mensagemDaApi(erro, "Não foi possível aprovar o pedido."));
     }
   }
 
-  async function atualizarOperador(event: FormEvent<HTMLFormElement>, operador: Operador) {
+  async function atualizarOperador(event: FormEvent<HTMLFormElement>, operador: OperadorNaLista) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const novoPapel = form.get("papel");
@@ -106,8 +107,8 @@ export default function AdminPage() {
       });
       setMensagem(novoPapel !== operador.papel ? "Perfil e operador atualizados. O usuário deve entrar novamente." : "Operador atualizado.");
       await carregar();
-    } catch {
-      setMensagem("Não foi possível atualizar operador.");
+    } catch (erro) {
+      setMensagem(mensagemDaApi(erro, "Não foi possível atualizar operador."));
     }
   }
 
@@ -223,7 +224,8 @@ export default function AdminPage() {
                       </Select>
                     </Field>
                     <Field label="Unidade">
-                      <Select name="unidade_id" defaultValue={operador.unidade?.id ?? ""}>
+                      {/* Na lista, `unidade` já é o id (ver OperadorNaLista). */}
+                      <Select name="unidade_id" defaultValue={operador.unidade ?? ""}>
                         <option value="">Sem unidade</option>
                         {unidades.map((unidade) => (
                           <option key={unidade.id} value={unidade.id}>{unidade.nome}</option>
