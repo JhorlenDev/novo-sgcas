@@ -315,22 +315,24 @@ export default function CasosPage() {
         <DialogContent className="max-w-3xl">
           {casoSelecionado && (
             <>
+              {/* Quem é a pessoa vem primeiro; o protocolo fica como referência, em letra menor. */}
               <DialogHeader>
-                <DialogTitle>Acompanhamento {casoSelecionado.protocolo}</DialogTitle>
-                <DialogDescription>{textoPorSituacao(casoSelecionado)}</DialogDescription>
+                <p className="text-xs font-semibold uppercase tracking-wide text-meta-slate">
+                  Acompanhamento · {casoSelecionado.protocolo}
+                </p>
+                <DialogTitle>{casoSelecionado.cidadao_nome}</DialogTitle>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Badge tone={tomDoCaso(casoSelecionado.situacao)}>{rotuloSituacao(casoSelecionado.situacao)}</Badge>
+                  <Badge tone={tomDaPrioridade(casoSelecionado.prioridade)}>{rotuloPrioridade(casoSelecionado.prioridade)}</Badge>
+                </div>
+                <DialogDescription className="pt-1">{textoPorSituacao(casoSelecionado)}</DialogDescription>
               </DialogHeader>
 
               <div className="grid gap-5">
                 <div>
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                    <h3 className="min-w-0 text-lg">{casoSelecionado.cidadao_nome}</h3>
-                    <div className="flex flex-wrap gap-2">
-                      <Badge tone={tomDoCaso(casoSelecionado.situacao)}>{rotuloSituacao(casoSelecionado.situacao)}</Badge>
-                      <Badge tone={tomDaPrioridade(casoSelecionado.prioridade)}>{rotuloPrioridade(casoSelecionado.prioridade)}</Badge>
-                    </div>
-                  </div>
-
+                  {/* Duas colunas também no celular: os dados são curtos e a janela fica menor. */}
                   <DadosEmLista
+                    className="grid-cols-2 gap-x-4"
                     itens={[
                       { rotulo: "Serviço solicitado", valor: casoSelecionado.servico_nome || "Serviço não informado" },
                       { rotulo: "Unidade", valor: casoSelecionado.unidade_nome },
@@ -358,9 +360,8 @@ export default function CasosPage() {
                     <div>
                       <h3>Registrar finalização</h3>
                       <p className="mt-1 text-sm leading-6 text-meta-slate">
-                        Use quando o atendimento técnico terminar. O relato substitui a observação inicial do caso.
-                        Para enviar a pessoa a outra unidade ou serviço, use Encaminhar na tela de Atendimento:
-                        é lá que se preenche a ficha que a outra unidade vai ler.
+                        Use ao terminar o atendimento. O relato substitui a observação inicial do caso. Para enviar a
+                        pessoa a outra unidade ou serviço, use Encaminhar na tela de Atendimento.
                       </p>
                     </div>
                     <input type="hidden" name="situacao" value="CONCLUIDO" />
