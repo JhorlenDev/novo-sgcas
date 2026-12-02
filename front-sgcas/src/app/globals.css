@@ -3,6 +3,22 @@
 @tailwind utilities;
 
 @layer base {
+  /*
+   * Espaço das barras do sistema (status em cima, navegação embaixo) com o SGCAS instalado
+   * no celular. Normalmente o navegador informa a altura delas (safe-area). Alguns apps
+   * instalados pelo navegador Samsung desenham por baixo das barras e informam zero: aí o
+   * script de lib/barras-do-celular.ts marca o <html> e estas alturas mínimas valem.
+   */
+  :root {
+    --margem-topo: env(safe-area-inset-top, 0px);
+    --margem-baixo: env(safe-area-inset-bottom, 0px);
+  }
+
+  html[data-barras="estimadas"] {
+    --margem-topo: max(env(safe-area-inset-top, 0px), 32px);
+    --margem-baixo: max(env(safe-area-inset-bottom, 0px), 48px);
+  }
+
   :root {
     --background: 0 0% 100%;
     --foreground: 201 29% 15%;
@@ -123,8 +139,31 @@
 }
 
 @layer components {
+  /*
+   * A barra da abertura do app instalado (components/abertura-do-app.tsx). O que mostra ou
+   * esconde a abertura fica no próprio <head> (ESTILO_DA_ABERTURA, em lib/abertura.ts).
+   */
+  .abertura-progresso {
+    transform-origin: left;
+    animation-name: abertura-progresso;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+  }
+
+  @keyframes abertura-progresso {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+
   .center-screen {
     @apply flex min-h-screen items-center justify-center bg-meta-warm-gray p-4 text-meta-charcoal sm:p-6;
+    /* Instalado no celular, as barras do sistema ficam por cima: a margem cresce com elas. */
+    padding-top: max(1rem, var(--margem-topo));
+    padding-bottom: max(1rem, var(--margem-baixo));
   }
 
   .grid {

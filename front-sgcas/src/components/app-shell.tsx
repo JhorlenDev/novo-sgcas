@@ -137,7 +137,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       .toUpperCase() || "??";
 
   return (
-    <div className="min-h-screen bg-meta-warm-gray">
+    // As margens `safe-area` e `--margem-topo`/`--margem-baixo` são o espaço das barras do
+    // sistema e do recorte da câmera quando o SGCAS está instalado no celular (ver
+    // `viewportFit` em app/layout.tsx e lib/barras-do-celular.ts).
+    <div className="min-h-screen bg-meta-warm-gray pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       <a
         href="#conteudo"
         className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary focus:shadow-elevated"
@@ -164,7 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       />
 
       <div className={cn("transition-[padding] duration-200", recolhido ? "lg:pl-[4.5rem]" : "lg:pl-64")}>
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-meta-divider frosted-nav px-3 sm:gap-3 sm:px-4 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-[calc(3.5rem_+_var(--margem-topo))] items-center gap-2 border-b border-meta-divider frosted-nav px-3 pt-[var(--margem-topo)] sm:gap-3 sm:px-4 lg:px-8">
           <BotaoDoMenu rotulo="Abrir menu" onClick={() => setGavetaAberta(true)} className="lg:hidden" />
 
           {/* Celular e tablet: o título da tela, com a unidade logo abaixo. */}
@@ -210,7 +213,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main id="conteudo" tabIndex={-1} className="page-content mx-auto w-full max-w-[1440px] px-4 py-5 outline-none sm:px-6 md:px-8 md:py-8">
+        <main id="conteudo" tabIndex={-1} className="page-content mx-auto w-full max-w-[1440px] px-4 py-5 pb-[calc(1.25rem_+_var(--margem-baixo))] outline-none sm:px-6 md:px-8 md:py-8 md:pb-[calc(2rem_+_var(--margem-baixo))]">
           {children}
         </main>
       </div>
@@ -292,7 +295,7 @@ function Gaveta({
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-meta-charcoal/55 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 lg:hidden" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className="fixed inset-y-0 left-0 z-50 flex w-[19rem] max-w-[calc(100vw-3rem)] flex-col bg-white shadow-elevated focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left lg:hidden"
+          className="fixed inset-y-0 left-0 z-50 flex w-[19rem] max-w-[calc(100vw-3rem)] flex-col bg-white pb-[var(--margem-baixo)] pl-[env(safe-area-inset-left)] pt-[var(--margem-topo)] shadow-elevated focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left lg:hidden"
         >
           <DialogPrimitive.Title className="sr-only">Menu principal</DialogPrimitive.Title>
           <div className="flex h-14 shrink-0 items-center justify-between border-b border-meta-divider pl-5 pr-2">

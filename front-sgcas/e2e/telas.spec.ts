@@ -143,6 +143,56 @@ test.describe("sessão", () => {
   });
 });
 
+test.describe("app instalável no celular (PWA)", () => {
+  test("o manifesto tem nome, tela cheia e ícones que existem", async ({ page, api }) => {
+    api.usuario(null);
+    await page.goto("/login/");
+    const endereco = await page.locator('link[rel="manifest"]').getAttribute("href");
+    expect(endereco, "a página precisa apontar o manifesto").toBeTruthy();
+
+    const manifesto = await (await page.request.get(endereco!)).json();
+    expect(manifesto).toMatchObject({ short_name: "SGCAS", display: "standalone", start_url: "/", scope: "/" });
+    // O Android pede um ícone de 512 que aguente o recorte em círculo.
+    expect(manifesto.icons.some((icone: { purpose?: string; sizes: string }) =>
+      icone.purpose === "maskable" && icone.sizes === "512x512")).toBe(true);
+    for (const icone of manifesto.icons as Array<{ src: string }>) {
+      expect((await page.request.get(icone.src)).status(), icone.src).toBe(200);
+    }
+    // O iPhone usa o próprio ícone, e não o do manifesto.
+    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveCount(1);
+  });
+
+  test("a abertura aparece no app instalado, some sozinha e não volta na mesma sessão", async ({ page, api }) => {
+    api.usuario(null);
+    // O navegador do teste não é um app instalado: finge `display-mode: standalone`.
+    await page.addInitScript(() => {
+      const original = window.matchMedia.bind(window);
+      window.matchMedia = (consulta: string) => (consulta.includes("display-mode: standalone")
+        ? {
+          matches: true, media: consulta, onchange: null,
+          addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false,
+        } as MediaQueryList
+        : original(consulta));
+    });
+    await page.goto("/login/");
+    const abertura = page.getByRole("status", { name: "Abrindo o SGCAS" });
+    await expect(abertura).toBeVisible();
+    await expect(abertura).toContainText("SGCAS");
+    await expect(abertura).toBeHidden({ timeout: 8000 });
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Entrar no SGCAS" })).toBeVisible();
+    await expect(abertura).toBeHidden();
+  });
+
+  test("no navegador comum a abertura não aparece", async ({ page, api }) => {
+    api.usuario(null);
+    await page.goto("/login/");
+    await expect(page.getByRole("heading", { name: "Entrar no SGCAS" })).toBeVisible();
+    await expect(page.getByRole("status", { name: "Abrindo o SGCAS" })).toBeHidden();
+  });
+});
+
 test.describe("termo de consentimento (LGPD)", () => {
   test("mostra o controlador e nenhum campo em branco", async ({ page, api }) => {
     api.usuario(operador("RECEPCIONISTA"));
