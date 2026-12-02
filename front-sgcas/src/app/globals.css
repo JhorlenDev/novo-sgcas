@@ -19,6 +19,15 @@
     --margem-baixo: max(env(safe-area-inset-bottom, 0px), 48px);
   }
 
+  /*
+   * Tela logada que volta da memória do navegador (o voltar): fica escondida até a API
+   * confirmar a sessão (ver lib/auth.tsx). Nada da sessão anterior aparece para quem pegou
+   * o aparelho depois.
+   */
+  html[data-conferindo-sessao="sim"] body {
+    visibility: hidden;
+  }
+
   :root {
     --background: 0 0% 100%;
     --foreground: 201 29% 15%;

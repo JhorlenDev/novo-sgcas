@@ -54,6 +54,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [pathname, refresh]);
 
+  // O voltar (botão ou gesto) pode trazer a página inteira da memória do navegador, como
+  // estava e sem carregar de novo. Se a sessão terminou nesse meio-tempo (Sair em outra aba,
+  // sessão vencida), a tela com nomes de pessoas reapareceria para quem estiver no computador
+  // compartilhado ou com o celular. Por isso a tela logada é escondida quando vai para essa
+  // memória e, na volta, só reaparece depois de a API confirmar a sessão; sem ela, vai ao login.
+  useEffect(() => {
+    const raiz = document.documentElement;
+
+    const aoGuardar = (evento: PageTransitionEvent) => {
+      if (evento.persisted && !publicRoutes.has(window.location.pathname)) {
+        raiz.dataset.conferindoSessao = "sim";
+      }
+    };
+
+    const aoVoltar = (evento: PageTransitionEvent) => {
+      if (!evento.persisted || raiz.dataset.conferindoSessao !== "sim") return;
+      void (async () => {
+        try {
+          if (isMarkedLoggedOut()) throw new Error("sessão encerrada");
+          setUser(await api<Operador>("/auth/me", { skipAuthRedirect: true }));
+          delete raiz.dataset.conferindoSessao;
+        } catch {
+          // Só uma resposta positiva da API mostra a tela de novo; qualquer outra vai ao login.
+          window.location.replace("/login");
+        }
+      })();
+    };
+
+    window.addEventListener("pagehide", aoGuardar);
+    window.addEventListener("pageshow", aoVoltar);
+    return () => {
+      window.removeEventListener("pagehide", aoGuardar);
+      window.removeEventListener("pageshow", aoVoltar);
+    };
+  }, []);
+
   const logout = useCallback(async () => {
     let logoutUrl = "/login";
 
@@ -66,7 +102,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       markLoggedOut();
       setUser(null);
-      window.location.href = logoutUrl;
+      // `replace`, e não `href`: a tela de onde a pessoa saiu deixa o histórico, e o voltar
+      // não a encontra mais.
+      window.location.replace(logoutUrl);
     }
   }, []);
 
