@@ -466,6 +466,8 @@ deploy/atualizar.sh
    docker compose up -d api
    ```
 
+   **Se o banco é o do sistema anterior**, com os dados já cadastrados, o `migrate` normal falha em `already exists`: as tabelas existem, mas o Django nunca as registrou. Confira com `docker compose run --rm -T api python manage.py estado_do_banco`. Se a resposta for `herdado`, faça o backup e troque o `migrate` acima por `migrate --fake-initial`, que registra as tabelas que existem e cria só as que faltam (entre elas a da sessão de login). As chaves `PII_*` do `.env` precisam ser as mesmas do sistema anterior: com chaves novas, os dados pessoais que ele gravou cifrados não abrem.
+
 5. Construa e execute o frontend com o destino da API acessível a partir do servidor Next.js:
 
    ```bash
@@ -559,6 +561,7 @@ python manage.py completar_eliminacao_lgpd             # apaga, e não há volta
 | Cada tela ou comando leva uns 20 segundos (Windows) | Troque `localhost` por `127.0.0.1` em `DATABASE_URL` |
 | Autenticação do PostgreSQL falha | Senha de `DATABASE_URL` e `POSTGRES_PASSWORD`; mudar `.env` não altera a senha de um volume já inicializado |
 | Relação/coluna inexistente | Execute `python manage.py migrate` no banco correto |
+| Login dá `500` e o log mostra `relation "django_session" does not exist` | O banco é o do sistema anterior e nunca foi preparado para o SGCAS: o `migrate` normal para em `already exists` antes de criar a tabela da sessão de login. Rode `deploy/atualizar.sh`, que reconhece esse banco (`python manage.py estado_do_banco` responde `herdado`) e o prepara com `migrate --fake-initial` depois do backup. À mão: backup primeiro, depois `migrate --fake-initial` |
 | API retorna `400` | Confira `ALLOWED_HOSTS`: ele precisa conter o host de `SGCAS_API_URL` (o Next troca o `Host`), não o domínio público |
 | Login rejeita callback | Compare a URI exata no Keycloak e no `.env`, incluindo porta |
 | Tela de aguardando liberação | A conta ainda não recebeu uma role SGCAS válida |

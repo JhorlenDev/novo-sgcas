@@ -34,6 +34,7 @@ case "$linha" in
   "git "*" log "*) echo "abc1234 versão de teste" ;;
   "systemctl cat"*) [ -z "${SEM_SERVICO:-}" ] || exit 1 ;;
   "systemctl show"*) echo "${USUARIO_DO_SERVICO:-}" ;;
+  "docker "*"estado_do_banco"*) echo "${ESTADO_DO_BANCO-django}" ;;
 esac
 exit 0
 '''
@@ -47,6 +48,7 @@ ORDEM = [
     'merge --ff-only origin/producao',
     'docker compose build api',
     'docker compose up -d --wait postgres',
+    'docker compose run --rm -T api python manage.py estado_do_banco',
     'docker compose run --rm api python manage.py migrate --noinput',
     'docker compose run --rm api python manage.py cadastrar_servicos',
     'docker compose run --rm api python manage.py verificar_keycloak --mostrar-admins',
@@ -149,6 +151,50 @@ class AtualizarOServidor(SimpleTestCase):
         self.assertTrue(self.chamou('migrate'))
         self.assertFalse(self.chamou('up -d --wait api'))
         self.assertFalse(self.chamou('npm '))
+
+    def test_banco_do_sistema_anterior_e_preparado_com_fake_initial(self):
+        # O migrate normal pararia em "already exists" antes de criar a tabela da sessão de
+        # login, e o sistema subiria com o login dando 500.
+        resultado = self.rodar(ESTADO_DO_BANCO='herdado')
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertTrue(self.chamou('python manage.py migrate --fake-initial --noinput'), self.chamadas)
+        self.assertFalse(self.chamou('python manage.py migrate --noinput'))
+        self.assertIn('Banco do sistema anterior', resultado.stdout)
+        self.assertTrue(self.chamou('up -d --wait api'))
+
+    def test_banco_ja_preparado_nao_usa_fake_initial(self):
+        resultado = self.rodar(ESTADO_DO_BANCO='django')
+        self.assertEqual(resultado.returncode, 0, resultado.stderr)
+        self.assertFalse(self.chamou('--fake-initial'))
+
+    def test_banco_vazio_para_sem_criar_nada(self):
+        # Numa atualização, banco vazio é banco errado: o migrate criaria um sistema vazio e os
+        # cadastros "sumiriam" da tela.
+        resultado = self.rodar(ESTADO_DO_BANCO='vazio')
+        self.assertNotEqual(resultado.returncode, 0)
+        self.assertIn('VAZIO', resultado.stderr)
+        self.assertFalse(self.chamou('migrate'))
+        self.assertFalse(self.chamou('up -d --wait api'))
+        self.assertFalse(self.chamou('npm '))
+
+    def test_estado_do_banco_desconhecido_para_sem_migrate(self):
+        resultado = self.rodar(ESTADO_DO_BANCO='')
+        self.assertNotEqual(resultado.returncode, 0)
+        self.assertIn('não reconheci o estado do banco', resultado.stderr)
+        self.assertFalse(self.chamou('migrate'))
+
+    def test_estado_do_banco_que_nao_responde_para_sem_migrate(self):
+        resultado = self.rodar(FALHAR='estado_do_banco')
+        self.assertNotEqual(resultado.returncode, 0)
+        self.assertIn('não consegui ler o estado do banco', resultado.stderr)
+        self.assertFalse(self.chamou('migrate'))
+
+    def test_migrate_que_falha_para_e_aponta_o_backup(self):
+        resultado = self.rodar(FALHAR='manage.py migrate')
+        self.assertNotEqual(resultado.returncode, 0)
+        self.assertIn('as migrations falharam', resultado.stderr)
+        self.assertIn('backups-sgcas', resultado.stderr)
+        self.assertFalse(self.chamou('up -d --wait api'))
 
     def test_api_que_nao_fica_saudavel_para_antes_do_frontend(self):
         resultado = self.rodar(FALHAR='up -d --wait api')

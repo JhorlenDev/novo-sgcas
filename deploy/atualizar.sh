@@ -8,7 +8,10 @@
 #   1. confere o servidor (.env, Docker, npm, nenhuma alteração local no código);
 #   2. backup do banco e dos anexos (deploy/backup.sh);
 #   3. baixa o ramo `producao` do GitHub e continua com a versão nova deste script;
-#   4. API: build da imagem, migrations e catálogo de unidades e serviços (cadastrar_servicos);
+#   4. API: build da imagem, migrations e catálogo de unidades e serviços (cadastrar_servicos).
+#      Antes do migrate, confere o banco: o do sistema anterior é preparado na primeira vez com
+#      `migrate --fake-initial`; um banco vazio PARA tudo, porque numa atualização ele quer dizer
+#      que a API está ligada ao banco errado;
 #   5. confere o Tefé Cidadão e lista os administradores (verificar_keycloak --mostrar-admins).
 #      Sem nenhum administrador ativo, para ANTES de pôr a versão nova no ar: o sistema
 #      abriria sem ninguém para aprovar os acessos, como já aconteceu;
@@ -72,13 +75,40 @@ antes_de_baixar() {
   exec "$raiz/deploy/atualizar.sh" --depois-de-baixar
 }
 
+# As migrations, conforme o banco (ver apps/contas/management/commands/estado_do_banco.py).
+# O banco do sistema anterior não aceita o migrate normal: ele tentaria criar de novo as tabelas
+# que já existem, pararia no erro e nunca criaria a tabela da sessão de login.
+preparar_o_banco() {
+  local estado
+  estado="$(docker compose run --rm -T api python manage.py estado_do_banco | tr -d '\r' | tail -n 1)" \
+    || falha "não consegui ler o estado do banco. Veja: docker compose logs postgres"
+  case "$estado" in
+    django)
+      docker compose run --rm api python manage.py migrate --noinput \
+        || falha "as migrations falharam (veja acima). A versão nova NÃO foi posta no ar. O backup do passo 2 está em $destino_backup."
+      ;;
+    herdado)
+      echo "Banco do sistema anterior: preparando-o para o SGCAS pela primeira vez (migrate --fake-initial)."
+      echo "As tabelas que já existem são registradas sem ser recriadas; só as que faltam são criadas."
+      docker compose run --rm api python manage.py migrate --fake-initial --noinput \
+        || falha "não deu para preparar o banco do sistema anterior (veja acima). A versão nova NÃO foi posta no ar. O backup do passo 2, com o banco como estava, está em $destino_backup."
+      ;;
+    vazio)
+      falha "o banco que a API usa está VAZIO, sem nenhuma tabela do SGCAS. Numa atualização isso quer dizer que a API está ligada ao banco errado (um volume novo do Docker, ou POSTGRES_DB/POSTGRES_USER trocados no .env), e os dados estão em outro lugar. Nada foi criado. Não rode migrate: encontre o banco com os dados antes. A primeira instalação, com banco novo de verdade, está no README, seção \"Produção\"."
+      ;;
+    *)
+      falha "não reconheci o estado do banco (resposta: '$estado'). Nada foi alterado no banco."
+      ;;
+  esac
+}
+
 depois_de_baixar() {
   cd "$raiz/api-sgcas"
 
   passo "4/8 API: imagem, migrations e catálogo"
   docker compose build api
   docker compose up -d --wait postgres
-  docker compose run --rm api python manage.py migrate --noinput
+  preparar_o_banco
   docker compose run --rm api python manage.py cadastrar_servicos
 
   passo "5/8 Tefé Cidadão e administradores"
