@@ -214,6 +214,16 @@ LOGGING = {
             'level': 'INFO',
             'propagate': False,
         },
+        # O erro 500 com o traceback, no log do container. Sem isto, com DEBUG=False o
+        # Django manda o erro só por e-mail aos ADMINS (que não existem aqui) e nada
+        # aparece em `docker compose logs`: o login caiu em produção e a causa só foi
+        # achada reproduzindo a requisição dentro do container. Só ERROR: os 4xx
+        # (sessão vencida, permissão negada) são rotina e encheriam o log.
+        'django.request': {
+            'handlers': ['console'],
+            'level': 'ERROR',
+            'propagate': False,
+        },
     },
 }
 
